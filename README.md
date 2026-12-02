@@ -27,7 +27,7 @@ Inside a PAM project, as a development tool:
 pam composer require --dev pushinbr/pam-native-plugin-kit
 ```
 
-The kit is plain PHP with no runtime dependency. Its CLI is `vendor/bin/pam-native-plugin`; run it on PAM's PHP runtime with `pam exec` as shown below. New to PAM? `pam init my-app --template native` creates a PAM Native project (see the [PAM Native overview](https://push-in.github.io/pam-docs/native/overview/)).
+The kit is plain PHP with no runtime dependency. Its CLI is `vendor/bin/pam-native-plugin`; run it on PAM's PHP runtime with `pam exec` as shown below. New to PAM? `pam init my-app --template native` creates a PAM Native project (see the [PAM Native overview](https://pamphp.com/native/overview/)).
 
 <a id="quick-example"></a>
 ## <picture><img src=".github/assets/icons/code.svg" width="22" height="22" alt=""></picture> Quick example
@@ -127,9 +127,9 @@ Report security vulnerabilities through the repository security policy or GitHub
 <a id="docs"></a>
 ## <picture><img src=".github/assets/icons/book.svg" width="22" height="22" alt=""></picture> Docs
 
-- [Package guide on pam-docs](https://push-in.github.io/pam-docs/packages/native-plugin-kit/)
-- [PAM Native overview](https://push-in.github.io/pam-docs/native/overview/)
-- [Plugin and native capability model](https://push-in.github.io/pam-docs/native/plugins/)
+- [Package guide on pam-docs](https://pamphp.com/packages/native-plugin-kit/)
+- [PAM Native overview](https://pamphp.com/native/overview/)
+- [Plugin and native capability model](https://pamphp.com/native/plugins/)
 - [Changelog](CHANGELOG.md)
 - [Report an issue](https://github.com/push-in/pam-native-plugin-kit/issues)
 
@@ -147,6 +147,6 @@ PAM runs PHP natively on servers, desktops and phones. This repository is one pi
 | --- | --- | --- | --- |
 | the runtime and CLI | native desktop apps in PHP | native Android and iOS apps in PHP | every official package and plugin |
 
-<sub>Docs: [push-in.github.io/pam-docs](https://push-in.github.io/pam-docs/introduction/) · [Issues](https://github.com/push-in/pam-native-plugin-kit/issues)</sub>
+<sub>Docs: [pamphp.com](https://pamphp.com/introduction/) · [Issues](https://github.com/push-in/pam-native-plugin-kit/issues)</sub>
 
 <p align="center"><sub><a href="LICENSE">Apache License 2.0</a> · Made in Brazil by Pushin</sub></p>

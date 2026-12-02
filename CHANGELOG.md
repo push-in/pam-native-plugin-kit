@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1 - 2026-12-02
+
+- Documentation links point to https://pamphp.com. No code changes.
+
 ## 0.4.1 - 2026-08-24
 
 - Document the canonical Composer installation and removal workflow.

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.2 - 2026-12-09
 
 - Security: the `$id` of `resources/pam-native.idl.schema.json` and
   `resources/pam-native-conformance.schema.json` moves from `pam.dev`, a domain the project does

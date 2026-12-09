@@ -224,6 +224,23 @@ $test('validates integer-coded iOS integration metadata', static function () use
     rmdir($root);
 });
 
+// No tracked file outside the changelogs names a domain the project does not own: whoever
+// registers it would serve the schemas editors fetch through $id (push-in/pam-team#396).
+$test('names no domain the project does not own', static function () use ($expect): void {
+    $grep = proc_open(
+        ['git', '-C', dirname(__DIR__), 'grep', '-n', '-i', '-I', '-E', '(^|[^a-z0-9-])pam\\.dev($|[^a-z0-9-])', '--', '.', ':!CHANGELOG.md', ':!**/CHANGELOG.md'],
+        [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        $pipes,
+    );
+    $expect(is_resource($grep), 'git grep did not start');
+    $matches = (string) stream_get_contents($pipes[1]);
+    $error = (string) stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    $status = proc_close($grep);
+    $expect($status === 1, $status === 0 ? "tracked files name an unowned domain:\n{$matches}" : "git grep failed ({$status}): {$error}");
+});
+
 $failures = 0;
 foreach ($tests as $name => $callback) {
     try {

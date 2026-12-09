@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.2 - 2026-12-09
+
+- Security: the `$id` of `resources/pam-native.idl.schema.json` and
+  `resources/pam-native-conformance.schema.json` moves from `pam.dev`, a domain the project does
+  not own and anyone could register, to `https://pamphp.com/schemas/`. The package contracts fail
+  when a tracked file outside the changelogs names that domain again.
+
 ## 0.5.1 - 2026-12-02
 
 - Documentation links point to https://pamphp.com. No code changes.

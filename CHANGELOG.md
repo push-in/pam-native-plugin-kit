@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.6.0 - 2026-12-11
+
+- `validate` and the manifest check of `conformance` use the plugin schema of the
+  `pushinbr/pam-native` installed next to the kit (`CoreSchema`), validated with
+  `opis/json-schema`, instead of the kit's own key lists. Unknown keys are reported at any
+  depth, with their path, and every type, pattern and bound of the core schema applies. The
+  official `pam-native-share-extension` manifest, rejected by 0.5 for its `share` block, now
+  passes. Without an installed core, a bundled copy of the PAM Native 1.56.0 schema is used;
+  the package tests fail when it differs from the latest core release. The kit's own checks
+  stay on top: package paths must exist, binding names, capabilities and Swift package URLs
+  must be unique, and `minimum` must be lower than `maximumExclusive`.
+- `conformance` adds check 8, mobile runtime: PAM Native's `MobileRuntimeAudit` reads the
+  PHP of the package's Composer autoload entries and fails on functions or classes from
+  extensions the Android/iOS PHP runtime does not include (for example `ext-sodium` in
+  `pam-native-feature-flags` 0.3.1). It needs `pushinbr/pam-native` installed. The report
+  schema accepts seven (earlier releases) or eight checks.
+- `new` targets the installed core's series: `pamNative.minimum` is its X.Y.0,
+  `maximumExclusive` the next major, and `composer.json` requires `^X.Y` (1.56 with the
+  bundled schema). It wrote `0.8.0` and `^0.8 || ^0.9 || ^0.10 || ^1.0` before. The
+  generated `$schema` hint points at `packages/native/resources/` inside
+  `pushinbr/pam-native`, where the schema actually is.
+- The CLI loads the project's Composer autoloader when the kit is installed as a dependency,
+  and `validate` names the schema it checked against.
+- New runtime dependency: `opis/json-schema` ^2.6 (see "Evaluated packages" in the README).
+
 ## 0.5.2 - 2026-12-09
 
 - Security: the `$id` of `resources/pam-native.idl.schema.json` and
@@ -10,6 +35,13 @@
 ## 0.5.1 - 2026-12-02
 
 - Documentation links point to https://pamphp.com. No code changes.
+
+## 0.5.0 - 2026-08-25
+
+- Validate `capabilities.required` and `capabilities.optional`: bounded names, unique across
+  both lists.
+- `new` writes the capabilities block and declares compatibility with PAM Native 0.8 up to
+  2.0.0 (`^0.8 || ^0.9 || ^0.10 || ^1.0`).
 
 ## 0.4.1 - 2026-08-24
 

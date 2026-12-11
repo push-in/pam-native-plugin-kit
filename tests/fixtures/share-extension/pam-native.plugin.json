@@ -1,0 +1,65 @@
+{
+    "$schema": "vendor/pushinbr/pam-native/resources/pam-native.plugin.schema.json",
+    "version": 1,
+    "protocol": 1,
+    "pamNative": {
+        "minimum": "1.53.1",
+        "maximumExclusive": "2.0.0"
+    },
+    "php": {
+        "provider": "Pam\\Native\\ShareExtension\\ShareExtensionPluginProvider"
+    },
+    "android": {
+        "namespace": "dev.pam.shareextension",
+        "minSdk": 24,
+        "sourceDirs": [
+            "android/src/main/kotlin"
+        ],
+        "permissions": [],
+        "manifest": "android/src/main/AndroidManifest.xml"
+    },
+    "ios": {
+        "minimumVersion": "15.0",
+        "sourceDirs": [
+            "ios/Sources"
+        ],
+        "frameworks": [
+            "UniformTypeIdentifiers",
+            "UIKit"
+        ],
+        "entitlements": "ios/App.entitlements",
+        "extensions": [
+            {
+                "kind": 1,
+                "name": "PamShareExtension",
+                "bundleSuffix": "share",
+                "sourceDirs": [
+                    "ios/ShareExtension"
+                ],
+                "entitlements": "ios/ShareExtension/PamShareExtension.entitlements",
+                "infoPlist": "ios/ShareExtension/Info.plist"
+            }
+        ]
+    },
+    "share": {
+        "configKey": "shareExtension",
+        "accept": [
+            "*/*"
+        ],
+        "multiple": true
+    },
+    "idl": "pam-native.idl.json",
+    "modules": [
+        {
+            "name": "share-extension",
+            "class": "dev.pam.shareextension.ShareExtensionModule",
+            "iosClass": "ShareExtensionModule"
+        },
+        {
+            "name": "incoming-share",
+            "class": "dev.pam.shareextension.IncomingShareModule",
+            "iosClass": "IncomingShareModule"
+        }
+    ],
+    "views": []
+}

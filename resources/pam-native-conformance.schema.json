@@ -12,13 +12,14 @@
         "checks": {
             "type": "array",
             "minItems": 7,
-            "maxItems": 7,
+            "maxItems": 8,
+            "description": "Plugin Kit 0.6 and later report eight checks; earlier releases reported the first seven.",
             "items": {
                 "type": "object",
                 "additionalProperties": false,
                 "required": ["checkCode", "resultCode", "message", "evidenceSha256"],
                 "properties": {
-                    "checkCode": {"type": "integer", "enum": [1, 2, 3, 4, 5, 6, 7]},
+                    "checkCode": {"type": "integer", "enum": [1, 2, 3, 4, 5, 6, 7, 8]},
                     "resultCode": {"type": "integer", "enum": [1, 2]},
                     "message": {"type": "string", "minLength": 1, "maxLength": 256},
                     "evidenceSha256": {

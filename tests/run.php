@@ -2,18 +2,10 @@
 
 declare(strict_types=1);
 
-spl_autoload_register(static function (string $class): void {
-    $prefix = 'Pam\\Native\\PluginKit\\';
-    if (!str_starts_with($class, $prefix)) {
-        return;
-    }
-    $path = dirname(__DIR__).'/src/'.str_replace('\\', '/', substr($class, strlen($prefix))).'.php';
-    if (is_file($path)) {
-        require $path;
-    }
-});
+require_once dirname(__DIR__).'/vendor/autoload.php';
 
 use Pam\Native\PluginKit\ConformanceRunner;
+use Pam\Native\PluginKit\CoreSchema;
 use Pam\Native\PluginKit\Idl\IdlCompiler;
 use Pam\Native\PluginKit\Idl\IdlException;
 use Pam\Native\PluginKit\ManifestValidator;
@@ -28,6 +20,23 @@ $expect = static function (bool $condition, string $message = 'Expectation faile
         throw new RuntimeException($message);
     }
 };
+$temporary = static function (string $prefix): string {
+    $root = sys_get_temp_dir().'/'.$prefix.'-'.bin2hex(random_bytes(8));
+    mkdir($root, 0777, true);
+
+    return $root;
+};
+$remove = static function (string $root): void {
+    $iterator = new RecursiveIteratorIterator(
+        new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS),
+        RecursiveIteratorIterator::CHILD_FIRST,
+    );
+    foreach ($iterator as $entry) {
+        $entry->isDir() && !$entry->isLink() ? rmdir($entry->getPathname()) : unlink($entry->getPathname());
+    }
+    rmdir($root);
+};
+$paths = static fn ($result): array => array_map(static fn ($diagnostic): string => $diagnostic->path, $result->diagnostics);
 
 $test('validates complete cross-platform manifests', static function () use ($expect): void {
     $root = sys_get_temp_dir().'/pam-plugin-kit-'.bin2hex(random_bytes(8));
@@ -133,7 +142,13 @@ $test('scaffolds a certifiable cross-platform package', static function () use (
     $composer = file_get_contents($root.'/composer.json');
     $workflow = file_get_contents($root.'/.github/workflows/ci.yml');
     $expect(is_string($composer) && str_contains($composer, '"php": "^8.5"'));
-    $expect(is_string($composer) && str_contains($composer, '"pushinbr/pam-native": "^0.8 || ^0.9 || ^0.10 || ^1.0"'));
+    $core = CoreSchema::installed();
+    $expect($core !== null && $core->coreVersion !== null, 'The package tests need a released pushinbr/pam-native installed.');
+    [$major, $minor] = explode('.', $core->coreVersion);
+    $expect(is_string($composer) && str_contains($composer, '"pushinbr/pam-native": "^'.$major.'.'.$minor.'"'));
+    $manifest = json_decode((string) file_get_contents($root.'/pam-native.plugin.json'), true, flags: JSON_THROW_ON_ERROR);
+    $expect($manifest['pamNative'] === ['minimum' => $major.'.'.$minor.'.0', 'maximumExclusive' => ($major + 1).'.0.0'], 'A new plugin targets the installed core series.');
+    $expect(is_file(dirname(__DIR__).'/'.$manifest['$schema']), 'The $schema hint must name the schema inside an installed pushinbr/pam-native.');
     $expect(is_string($workflow) && str_contains($workflow, "php-version: '8.5'"));
     $result = (new ManifestValidator())->validateFile($root.'/pam-native.plugin.json');
     $expect($result->passed(), 'Generated manifest must pass Plugin Kit validation.');
@@ -145,7 +160,7 @@ $test('scaffolds a certifiable cross-platform package', static function () use (
     $expect($report['schemaVersion'] === 1);
     $expect($report['surfaceCode'] === 2);
     $expect($report['resultCode'] === 1);
-    $expect(array_column($report['checks'], 'checkCode') === range(1, 7));
+    $expect(array_column($report['checks'], 'checkCode') === range(1, 8));
     foreach ($report['checks'] as $check) {
         $expect($check['resultCode'] === 1);
         $expect(is_string($check['evidenceSha256']) && strlen($check['evidenceSha256']) === 64);
@@ -222,6 +237,142 @@ $test('validates integer-coded iOS integration metadata', static function () use
     rmdir($root.'/ios/Sources');
     rmdir($root.'/ios');
     rmdir($root);
+});
+
+$test('validates against the installed core schema, the official share-extension manifest included', static function () use ($expect, $temporary, $remove, $paths): void {
+    $root = $temporary('pam-plugin-share');
+    copy(__DIR__.'/fixtures/share-extension/pam-native.plugin.json', $root.'/pam-native.plugin.json');
+    mkdir($root.'/android/src/main/kotlin', 0777, true);
+    mkdir($root.'/ios/Sources', 0777, true);
+    $validator = new ManifestValidator();
+    $expect($validator->schema()->installed, 'The installed pushinbr/pam-native schema must be preferred.');
+    $result = $validator->validateFile($root.'/pam-native.plugin.json');
+    $expect($result->passed(), 'The share-extension manifest must pass: '.implode('; ', array_map(
+        static fn ($diagnostic): string => $diagnostic->path.' '.$diagnostic->message,
+        $result->diagnostics,
+    )));
+    $expect((new ManifestValidator(CoreSchema::bundled()))->validateFile($root.'/pam-native.plugin.json')->passed());
+
+    // Counter-proof: keys the core schema does not declare fail at every level.
+    $manifest = json_decode((string) file_get_contents($root.'/pam-native.plugin.json'), true, flags: JSON_THROW_ON_ERROR);
+    $manifest['shares'] = $manifest['share'];
+    $manifest['share']['mimeTypes'] = ['text/plain'];
+    $manifest['ios']['extensions'][0]['team'] = 'X';
+    $result = $validator->validate($manifest, $root);
+    $expect(!$result->passed(), 'Unknown keys must fail.');
+    foreach (['$.shares', '$.share.mimeTypes', '$.ios.extensions[0].team'] as $path) {
+        $expect(in_array($path, $paths($result), true), "Missing diagnostic for {$path}: ".implode(', ', $paths($result)));
+    }
+    $remove($root);
+});
+
+$test('reports core schema types, patterns and bounds with kit paths', static function () use ($expect, $paths): void {
+    $result = (new ManifestValidator())->validate([
+        'version' => 1,
+        'protocol' => 1,
+        'pamNative' => ['minimum' => '1.56', 'maximumExclusive' => '2.0.0'],
+        'android' => ['minSdk' => 21, 'sourceDirs' => ["android\0src"], 'permissions' => ['CAMERA']],
+        'share' => ['accept' => []],
+    ], dirname(__DIR__));
+    $expect(!$result->passed());
+    foreach ([
+        '$.pamNative.minimum',
+        '$.android.minSdk',
+        '$.android.sourceDirs[0]',
+        '$.android.permissions[0]',
+        '$.share',
+        '$.share.accept',
+    ] as $path) {
+        $expect(in_array($path, $paths($result), true), "Missing diagnostic for {$path}: ".implode(', ', $paths($result)));
+    }
+});
+
+$test('keeps an empty JSON object apart from an empty list', static function () use ($expect, $temporary, $remove, $paths): void {
+    $root = $temporary('pam-plugin-empty');
+    file_put_contents($root.'/pam-native.plugin.json', '{"version":1,"protocol":1,"pamNative":{"minimum":"1.56.0","maximumExclusive":"2.0.0"},"android":{},"ios":{"usageDescriptions":{}},"modules":[]}');
+    $validator = new ManifestValidator();
+    $expect($validator->validateFile($root.'/pam-native.plugin.json')->passed(), '{} is a valid empty object.');
+    file_put_contents($root.'/pam-native.plugin.json', '{"version":1,"protocol":1,"pamNative":{"minimum":"1.56.0","maximumExclusive":"2.0.0"},"android":[]}');
+    $result = $validator->validateFile($root.'/pam-native.plugin.json');
+    $expect(!$result->passed() && in_array('$.android', $paths($result), true), 'A list where the schema wants an object must fail.');
+    $remove($root);
+});
+
+$test('bundles the plugin schema of the latest core release', static function () use ($expect): void {
+    $installed = CoreSchema::installed();
+    $expect($installed !== null, 'pushinbr/pam-native must be installed (require-dev) for this comparison.');
+    $read = static function (string $path): array {
+        $schema = json_decode((string) file_get_contents($path), true, flags: JSON_THROW_ON_ERROR);
+        unset($schema['$id']);
+
+        return $schema;
+    };
+    $expect(
+        $read(CoreSchema::bundled()->path) === $read($installed->path),
+        "resources/pam-native.plugin.schema.json differs from pushinbr/pam-native {$installed->coreVersion}: copy "
+        .CoreSchema::CORE_RELATIVE_PATH.' from that release (keep the pamphp.com $id) and update CoreSchema::BUNDLED_CORE_VERSION.',
+    );
+    $expect(CoreSchema::releaseVersion('v1.56.0') === '1.56.0' && CoreSchema::releaseVersion('dev-main') === null);
+});
+
+$test('scaffolds for the requested core series', static function () use ($expect, $temporary, $remove): void {
+    $scaffolder = new Scaffolder('v1.57.3');
+    $expect($scaffolder->coreMinimum() === '1.57.0');
+    $root = $temporary('pam-plugin-series').'/plugin';
+    $scaffolder->create('acme/pam-native-series', $root);
+    $composer = json_decode((string) file_get_contents($root.'/composer.json'), true, flags: JSON_THROW_ON_ERROR);
+    $manifest = json_decode((string) file_get_contents($root.'/pam-native.plugin.json'), true, flags: JSON_THROW_ON_ERROR);
+    $expect($composer['require']['pushinbr/pam-native'] === '^1.57');
+    $expect($manifest['pamNative'] === ['minimum' => '1.57.0', 'maximumExclusive' => '2.0.0']);
+    $expect(!str_contains((string) file_get_contents($root.'/README.md'), '0.8'));
+    $remove(dirname($root));
+});
+
+$test('fails conformance on PHP extensions the mobile runtime lacks', static function () use ($expect, $temporary, $remove): void {
+    $root = $temporary('pam-plugin-mobile').'/plugin';
+    (new Scaffolder())->create('acme/pam-native-signed', $root);
+    $mobile = static fn (): array => (new ConformanceRunner())->run($root)->toArray()['checks'][7];
+    $check = $mobile();
+    $expect($check['checkCode'] === 8 && $check['resultCode'] === 1, 'The scaffold must pass the mobile runtime audit.');
+    $passedDigest = $check['evidenceSha256'];
+
+    file_put_contents($root.'/src/Signature.php', <<<'PHP'
+<?php
+
+namespace Acme\PamNative\PamNativeSigned;
+
+final class Signature
+{
+    public static function verify(string $signature, string $message, string $key): bool
+    {
+        return sodium_crypto_sign_verify_detached($signature, $message, $key);
+    }
+}
+PHP);
+    $check = $mobile();
+    $expect($check['resultCode'] === 2, 'ext-sodium is not in the Android/iOS PHP runtime.');
+    $expect(str_contains($check['message'], 'src/Signature.php:9') && str_contains($check['message'], 'ext-sodium'), $check['message']);
+    $expect($check['evidenceSha256'] === null && strlen($check['message']) <= 256);
+
+    // The same call behind function_exists() is the documented fallback pattern.
+    file_put_contents($root.'/src/Signature.php', str_replace(
+        'return sodium_crypto_sign_verify_detached',
+        'return function_exists(\'sodium_crypto_sign_verify_detached\') && sodium_crypto_sign_verify_detached',
+        (string) file_get_contents($root.'/src/Signature.php'),
+    ));
+    $check = $mobile();
+    $expect($check['resultCode'] === 1 && $check['evidenceSha256'] !== $passedDigest);
+
+    // tests/ never ships, so the audit does not read it.
+    file_put_contents($root.'/tests/Sodium.php', "<?php\nsodium_crypto_box_keypair();\n");
+    $expect($mobile()['resultCode'] === 1);
+
+    // An autoload entry outside the package fails closed.
+    $composer = json_decode((string) file_get_contents($root.'/composer.json'), true, flags: JSON_THROW_ON_ERROR);
+    $composer['autoload']['classmap'] = ['../outside'];
+    file_put_contents($root.'/composer.json', json_encode($composer, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+    $expect($mobile()['resultCode'] === 2);
+    $remove(dirname($root));
 });
 
 // No tracked file outside the changelogs names a domain the project does not own: whoever

@@ -8,7 +8,14 @@
     "type": "library",
     "license": "Apache-2.0",
     "require": {
-        "php": "^8.5"
+        "php": "^8.5",
+        "opis/json-schema": "^2.6"
+    },
+    "require-dev": {
+        "pushinbr/pam-native": "^1.55"
+    },
+    "suggest": {
+        "pushinbr/pam-native": "Validate manifests against the schema of the PAM Native release the plugin builds with (a bundled copy is used otherwise) and run the mobile runtime audit in conformance."
     },
     "autoload": {
         "psr-4": {

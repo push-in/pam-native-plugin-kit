@@ -187,7 +187,7 @@ final class ManifestValidator
         $leaves = $formatter->format(
             $error,
             true,
-            static fn (ValidationError $leaf, string $message): array => [$leaf, $message],
+            static fn (ValidationError $leaf, string $message): array => [$leaf, $formatter->formatErrorMessage($leaf, $message)],
             static fn (ValidationError $leaf): string => '',
         );
         foreach ($leaves[''] ?? [] as [$leaf, $message]) {

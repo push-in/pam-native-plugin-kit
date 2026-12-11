@@ -287,6 +287,23 @@ $test('reports core schema types, patterns and bounds with kit paths', static fu
     }
 });
 
+$test('fills in the schema error messages', static function () use ($expect): void {
+    $result = (new ManifestValidator())->validate([
+        'version' => 1,
+        'protocol' => 1,
+        'pamNative' => ['minimum' => 'one', 'maximumExclusive' => '2.0.0'],
+        'android' => ['permissions' => 'android.permission.CAMERA'],
+    ], dirname(__DIR__));
+    $expect(!$result->passed());
+    $messages = [];
+    foreach ($result->diagnostics as $diagnostic) {
+        $messages[$diagnostic->path] = $diagnostic->message;
+        $expect(preg_match('/\{[a-z]+\}/', $diagnostic->message) !== 1, "Unfilled placeholder at {$diagnostic->path}: {$diagnostic->message}");
+    }
+    $expect(str_contains($messages['$.android.permissions'] ?? '', '(string)') && str_contains($messages['$.android.permissions'] ?? '', 'array'), 'The type error names both types: '.($messages['$.android.permissions'] ?? 'none'));
+    $expect(str_contains($messages['$.pamNative.minimum'] ?? '', '[0-9]+'), 'The pattern error shows the pattern: '.($messages['$.pamNative.minimum'] ?? 'none'));
+});
+
 $test('keeps an empty JSON object apart from an empty list', static function () use ($expect, $temporary, $remove, $paths): void {
     $root = $temporary('pam-plugin-empty');
     file_put_contents($root.'/pam-native.plugin.json', '{"version":1,"protocol":1,"pamNative":{"minimum":"1.56.0","maximumExclusive":"2.0.0"},"android":{},"ios":{"usageDescriptions":{}},"modules":[]}');

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.1 - 2026-12-12
+
+- Requires `opis/json-schema` `^2.6.2`. With 2.6.0 and 2.6.1, a value of the wrong type
+  under a known key (for example `"android": {"permissions": "android.permission.CAMERA"}`)
+  was reported as an unknown property instead of naming the expected and the actual type.
+  Composer's `--prefer-lowest` run in PAM's ecosystem compatibility check caught it.
+
 ## 0.6.0 - 2026-12-11
 
 - `validate` and the manifest check of `conformance` use the plugin schema of the

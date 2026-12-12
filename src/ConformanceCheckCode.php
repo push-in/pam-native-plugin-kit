@@ -13,4 +13,5 @@ enum ConformanceCheckCode: int
     case AndroidSources = 5;
     case IosSources = 6;
     case TestEntrypoint = 7;
+    case MobileRuntime = 8;
 }

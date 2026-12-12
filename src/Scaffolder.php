@@ -8,6 +8,28 @@ use RuntimeException;
 
 final class Scaffolder
 {
+    /** First PAM Native release of the series a new plugin targets, as X.Y.0. */
+    private string $coreMinimum;
+
+    /**
+     * @param string|null $coreVersion PAM Native release the plugin is written
+     *        against; defaults to the installed core, else the bundled schema's
+     */
+    public function __construct(?string $coreVersion = null)
+    {
+        $version = CoreSchema::releaseVersion($coreVersion)
+            ?? CoreSchema::installed()?->coreVersion
+            ?? CoreSchema::BUNDLED_CORE_VERSION;
+        [$major, $minor] = explode('.', $version);
+        $this->coreMinimum = $major.'.'.$minor.'.0';
+    }
+
+    /** The pamNative.minimum new plugins get, e.g. 1.56.0. */
+    public function coreMinimum(): string
+    {
+        return $this->coreMinimum;
+    }
+
     public function create(string $package, string $directory): void
     {
         if (preg_match('/^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*$/D', $package) !== 1) {
@@ -69,7 +91,7 @@ final class Scaffolder
             'license' => 'Apache-2.0',
             'require' => [
                 'php' => '^8.5',
-                'pushinbr/pam-native' => '^0.8 || ^0.9 || ^0.10 || ^1.0',
+                'pushinbr/pam-native' => '^'.substr($this->coreMinimum, 0, -2),
             ],
             'autoload' => ['psr-4' => [$namespace.'\\' => 'src/']],
             'extra' => ['pam-native' => ['plugin' => 'pam-native.plugin.json']],
@@ -93,10 +115,13 @@ final class Scaffolder
     {
         $class = substr($namespace, (int) strrpos($namespace, '\\') + 1);
         return json_encode([
-            '$schema' => 'vendor/pushinbr/pam-native/resources/pam-native.plugin.schema.json',
+            '$schema' => 'vendor/'.CoreSchema::CORE_PACKAGE.'/'.CoreSchema::CORE_RELATIVE_PATH,
             'version' => 1,
             'protocol' => 1,
-            'pamNative' => ['minimum' => '0.8.0', 'maximumExclusive' => '2.0.0'],
+            'pamNative' => [
+                'minimum' => $this->coreMinimum,
+                'maximumExclusive' => ((int) $this->coreMinimum + 1).'.0.0',
+            ],
             'capabilities' => [
                 'required' => ['runtime.modules.v1', 'wire.binary.v1'],
                 'optional' => [],

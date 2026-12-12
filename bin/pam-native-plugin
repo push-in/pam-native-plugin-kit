@@ -9,16 +9,23 @@ use Pam\Native\PluginKit\Idl\IdlCompiler;
 use Pam\Native\PluginKit\ManifestValidator;
 use Pam\Native\PluginKit\Scaffolder;
 
-$autoload = dirname(__DIR__).'/vendor/autoload.php';
-if (is_file($autoload)) {
-    require $autoload;
-} else {
-    spl_autoload_register(static function (string $class): void {
-        $prefix = 'Pam\\Native\\PluginKit\\';
-        if (str_starts_with($class, $prefix)) {
-            require dirname(__DIR__).'/src/'.str_replace('\\', '/', substr($class, strlen($prefix))).'.php';
-        }
-    });
+// Composer's bin proxy names the project's autoloader; a checkout of the kit
+// has its own vendor/, and an installed kit sits in <project>/vendor/pushinbr/.
+$autoloaded = false;
+foreach ([
+    $GLOBALS['_composer_autoload_path'] ?? null,
+    dirname(__DIR__).'/vendor/autoload.php',
+    dirname(__DIR__, 3).'/autoload.php',
+] as $autoload) {
+    if (is_string($autoload) && is_file($autoload)) {
+        require $autoload;
+        $autoloaded = true;
+        break;
+    }
+}
+if (!$autoloaded) {
+    fwrite(STDERR, "pam-native-plugin: Composer autoloader not found; install the kit with `pam composer require --dev pushinbr/pam-native-plugin-kit`.\n");
+    exit(1);
 }
 
 $command = $argv[1] ?? null;
@@ -26,14 +33,15 @@ $arguments = array_slice($argv, 2);
 
 try {
     if ($command === 'validate' && count($arguments) === 1) {
-        $result = (new ManifestValidator())->validateFile($arguments[0]);
+        $validator = new ManifestValidator();
+        $result = $validator->validateFile($arguments[0]);
         foreach ($result->diagnostics as $diagnostic) {
             fwrite(STDERR, strtoupper($diagnostic->severity->name)." {$diagnostic->path}: {$diagnostic->message}\n");
         }
         if (!$result->passed()) {
             exit(1);
         }
-        fwrite(STDOUT, "Plugin manifest is valid.\n");
+        fwrite(STDOUT, "Plugin manifest is valid ({$validator->schema()->describe()}).\n");
         exit(0);
     }
     if ($command === 'compile' && count($arguments) === 2) {

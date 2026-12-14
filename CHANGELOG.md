@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.6.2 - 2026-12-14
+
+- The bundled plugin schema is the one of PAM Native 1.57.0, which adds `options`: flags an
+  app turns on in `plugins.<configKey>` to receive an Android manifest fragment and/or an
+  Info.plist fragment. Without an installed core, 0.6.1 rejected a manifest with `options`.
+- `validate` applies the core's rules for option flags that the schema cannot express: each
+  flag declares `android.manifest` or `ios.infoPlist`, both name a file inside the package,
+  and `description` is one line of at most 512 bytes (the schema's `maxLength` counts characters). `pam-native` 1.57.0 refuses such a plugin at build time;
+  the kit now reports it first, with the manifest path.
+- Development: the package tests require `pushinbr/pam-native` ^1.57 (was ^1.55), so the
+  `--prefer-lowest` run of PAM's ecosystem compatibility check compares the bundled schema
+  with a core that has it. Installing the kit is unchanged: the core stays a suggestion.
+
 ## 0.6.1 - 2026-12-12
 
 - Requires `opis/json-schema` `^2.6.2`. With 2.6.0 and 2.6.1, a value of the wrong type

@@ -149,8 +149,9 @@ final class ManifestValidator
             }
             $path = '$.options.flags.'.$name;
             $description = $flag['description'] ?? null;
-            if (is_string($description) && strpbrk($description, "\n\r\0") !== false) {
-                $diagnostics[] = $this->error($path.'.description', 'Option description must be one line.');
+            // The core counts bytes; the schema's maxLength counts characters.
+            if (is_string($description) && (strpbrk($description, "\n\r\0") !== false || strlen($description) > 512)) {
+                $diagnostics[] = $this->error($path.'.description', 'Option description must be one line of at most 512 bytes.');
             }
             $fragments = [
                 'android.manifest' => is_array($flag['android'] ?? null) ? ($flag['android']['manifest'] ?? null) : null,

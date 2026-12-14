@@ -348,6 +348,7 @@ $test('validates option flags like the core does', static function () use ($expe
     $broken['options']['flags']['background']['ios']['infoPlist'] = 'ios/options/missing.plist';
     $broken['options']['flags']['empty'] = ['description' => 'Declares no fragment.'];
     $broken['options']['flags']['iosOnly']['ios']['entitlements'] = 'x';
+    $broken['options']['flags']['iosOnly']['description'] = str_repeat('é', 300); // 300 characters, 600 bytes
     $result = (new ManifestValidator())->validate($broken, $root);
     $expect(!$result->passed());
     foreach ([
@@ -356,6 +357,7 @@ $test('validates option flags like the core does', static function () use ($expe
         '$.options.flags.background.ios.infoPlist',
         '$.options.flags.empty',
         '$.options.flags.iosOnly.ios.entitlements',
+        '$.options.flags.iosOnly.description',
     ] as $path) {
         $expect(in_array($path, $paths($result), true), "Missing diagnostic for {$path}: ".implode(', ', $paths($result)));
     }

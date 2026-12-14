@@ -7,7 +7,7 @@
   Info.plist fragment. Without an installed core, 0.6.1 rejected a manifest with `options`.
 - `validate` applies the core's rules for option flags that the schema cannot express: each
   flag declares `android.manifest` or `ios.infoPlist`, both name a file inside the package,
-  and `description` is one line. `pam-native` 1.57.0 refuses such a plugin at build time;
+  and `description` is one line of at most 512 bytes (the schema's `maxLength` counts characters). `pam-native` 1.57.0 refuses such a plugin at build time;
   the kit now reports it first, with the manifest path.
 - Development: the package tests require `pushinbr/pam-native` ^1.57 (was ^1.55), so the
   `--prefer-lowest` run of PAM's ecosystem compatibility check compares the bundled schema

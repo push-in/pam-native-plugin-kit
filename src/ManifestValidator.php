@@ -140,6 +140,32 @@ final class ManifestValidator
             }
         }
 
+        // Option flags (PAM Native 1.57.0): rules the core enforces on top of its schema.
+        $options = $manifest['options'] ?? null;
+        $flags = is_array($options) ? ($options['flags'] ?? []) : [];
+        foreach (is_array($flags) ? $flags : [] as $name => $flag) {
+            if (!is_array($flag)) {
+                continue;
+            }
+            $path = '$.options.flags.'.$name;
+            $description = $flag['description'] ?? null;
+            if (is_string($description) && strpbrk($description, "\n\r\0") !== false) {
+                $diagnostics[] = $this->error($path.'.description', 'Option description must be one line.');
+            }
+            $fragments = [
+                'android.manifest' => is_array($flag['android'] ?? null) ? ($flag['android']['manifest'] ?? null) : null,
+                'ios.infoPlist' => is_array($flag['ios'] ?? null) ? ($flag['ios']['infoPlist'] ?? null) : null,
+            ];
+            if ($fragments['android.manifest'] === null && $fragments['ios.infoPlist'] === null) {
+                $diagnostics[] = $this->error($path, 'Option must declare android.manifest or ios.infoPlist.');
+            }
+            foreach ($fragments as $key => $relative) {
+                if ($relative !== null) {
+                    $this->packagePath($packageRoot, $relative, $path.'.'.$key, $diagnostics, true);
+                }
+            }
+        }
+
         $packages = is_array($manifest['ios'] ?? null) ? ($manifest['ios']['swiftPackages'] ?? []) : [];
         $urls = [];
         foreach (is_array($packages) ? $packages : [] as $index => $package) {
@@ -232,7 +258,7 @@ final class ManifestValidator
     }
 
     /** @param list<Diagnostic> $diagnostics */
-    private function packagePath(string $packageRoot, mixed $relative, string $path, array &$diagnostics): void
+    private function packagePath(string $packageRoot, mixed $relative, string $path, array &$diagnostics, bool $file = false): void
     {
         // Type and shape errors already come from the schema.
         if (!is_string($relative) || !$this->safeRelativePath($relative)) {
@@ -242,6 +268,8 @@ final class ManifestValidator
         $root = realpath($packageRoot);
         if ($candidate === false || $root === false || !str_starts_with($candidate, $root.DIRECTORY_SEPARATOR)) {
             $diagnostics[] = $this->error($path, 'Path does not exist inside the package.');
+        } elseif ($file && !is_file($candidate)) {
+            $diagnostics[] = $this->error($path, 'Path must be a file.');
         }
     }
 

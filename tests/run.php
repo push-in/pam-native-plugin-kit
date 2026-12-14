@@ -315,7 +315,54 @@ $test('keeps an empty JSON object apart from an empty list', static function () 
     $remove($root);
 });
 
-$test('bundles the plugin schema of the latest core release', static function () use ($expect): void {
+$test('validates option flags like the core does', static function () use ($expect, $temporary, $remove, $paths): void {
+    $root = $temporary('pam-plugin-options');
+    mkdir($root.'/android/options', 0777, true);
+    mkdir($root.'/ios/options', 0777, true);
+    file_put_contents($root.'/android/options/background.xml', '<manifest/>');
+    file_put_contents($root.'/ios/options/background.plist', '<plist/>');
+    $manifest = [
+        'version' => 1,
+        'protocol' => 1,
+        'pamNative' => ['minimum' => '1.57.0', 'maximumExclusive' => '2.0.0'],
+        'options' => [
+            'configKey' => 'location',
+            'flags' => [
+                'background' => [
+                    'description' => 'Track location while the app is in the background.',
+                    'android' => ['manifest' => 'android/options/background.xml'],
+                    'ios' => ['infoPlist' => 'ios/options/background.plist'],
+                ],
+                'iosOnly' => ['ios' => ['infoPlist' => 'ios/options/background.plist']],
+            ],
+        ],
+    ];
+    foreach ([new ManifestValidator(), new ManifestValidator(CoreSchema::bundled())] as $validator) {
+        $result = $validator->validate($manifest, $root);
+        $expect($result->passed(), 'Valid options must pass: '.implode(', ', $paths($result)));
+    }
+
+    $broken = $manifest;
+    $broken['options']['flags']['background']['description'] = "two\nlines";
+    $broken['options']['flags']['background']['android']['manifest'] = 'android/options';
+    $broken['options']['flags']['background']['ios']['infoPlist'] = 'ios/options/missing.plist';
+    $broken['options']['flags']['empty'] = ['description' => 'Declares no fragment.'];
+    $broken['options']['flags']['iosOnly']['ios']['entitlements'] = 'x';
+    $result = (new ManifestValidator())->validate($broken, $root);
+    $expect(!$result->passed());
+    foreach ([
+        '$.options.flags.background.description',
+        '$.options.flags.background.android.manifest',
+        '$.options.flags.background.ios.infoPlist',
+        '$.options.flags.empty',
+        '$.options.flags.iosOnly.ios.entitlements',
+    ] as $path) {
+        $expect(in_array($path, $paths($result), true), "Missing diagnostic for {$path}: ".implode(', ', $paths($result)));
+    }
+    $remove($root);
+});
+
+$test('bundles the plugin schema of the latest core release',static function () use ($expect): void {
     $installed = CoreSchema::installed();
     $expect($installed !== null, 'pushinbr/pam-native must be installed (require-dev) for this comparison.');
     $read = static function (string $path): array {

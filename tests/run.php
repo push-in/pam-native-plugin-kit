@@ -364,6 +364,37 @@ $test('validates option flags like the core does', static function () use ($expe
     $remove($root);
 });
 
+$test('an option flag may carry only an entitlements fragment (PAM Native 1.59.0)', static function () use ($expect, $temporary, $remove): void {
+    $root = $temporary('pam-plugin-option-entitlements');
+    mkdir($root.'/ios/options', 0777, true);
+    file_put_contents($root.'/ios/options/signin.entitlements', '<plist/>');
+    $manifest = [
+        'version' => 1,
+        'protocol' => 1,
+        'pamNative' => ['minimum' => '1.59.0', 'maximumExclusive' => '2.0.0'],
+        'options' => [
+            'configKey' => 'credentials',
+            'flags' => [
+                'appleSignIn' => ['ios' => ['entitlements' => 'ios/options/signin.entitlements']],
+                'missing' => ['ios' => ['entitlements' => 'ios/options/missing.entitlements']],
+                'directory' => ['ios' => ['entitlements' => 'ios/options']],
+            ],
+        ],
+    ];
+    // Messages by path, from the kit's own rules: whether the schema of the
+    // installed core knows ios.entitlements (1.59.0+) or not, the kit must not
+    // ask an entitlements-only flag for another fragment, and checks its path.
+    $messages = [];
+    foreach ((new ManifestValidator())->validate($manifest, $root)->diagnostics as $diagnostic) {
+        $messages[$diagnostic->path][] = $diagnostic->message;
+    }
+    $expect(!isset($messages['$.options.flags.appleSignIn']), 'An entitlements-only flag declares a fragment: '.json_encode($messages));
+    $expect(!in_array('Path does not exist inside the package.', $messages['$.options.flags.appleSignIn.ios.entitlements'] ?? [], true), 'An existing entitlements file is accepted.');
+    $expect(in_array('Path does not exist inside the package.', $messages['$.options.flags.missing.ios.entitlements'] ?? [], true), 'A missing entitlements file is refused: '.json_encode($messages));
+    $expect(in_array('Path must be a file.', $messages['$.options.flags.directory.ios.entitlements'] ?? [], true), 'An entitlements directory is refused: '.json_encode($messages));
+    $remove($root);
+});
+
 $test('bundles the plugin schema of the latest core release',static function () use ($expect): void {
     $installed = CoreSchema::installed();
     $expect($installed !== null, 'pushinbr/pam-native must be installed (require-dev) for this comparison.');

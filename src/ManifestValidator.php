@@ -140,7 +140,8 @@ final class ManifestValidator
             }
         }
 
-        // Option flags (PAM Native 1.57.0): rules the core enforces on top of its schema.
+        // Option flags (PAM Native 1.57.0; ios.entitlements from 1.59.0): rules
+        // the core enforces on top of its schema.
         $options = $manifest['options'] ?? null;
         $flags = is_array($options) ? ($options['flags'] ?? []) : [];
         foreach (is_array($flags) ? $flags : [] as $name => $flag) {
@@ -153,12 +154,14 @@ final class ManifestValidator
             if (is_string($description) && (strpbrk($description, "\n\r\0") !== false || strlen($description) > 512)) {
                 $diagnostics[] = $this->error($path.'.description', 'Option description must be one line of at most 512 bytes.');
             }
+            $ios = is_array($flag['ios'] ?? null) ? $flag['ios'] : [];
             $fragments = [
                 'android.manifest' => is_array($flag['android'] ?? null) ? ($flag['android']['manifest'] ?? null) : null,
-                'ios.infoPlist' => is_array($flag['ios'] ?? null) ? ($flag['ios']['infoPlist'] ?? null) : null,
+                'ios.infoPlist' => $ios['infoPlist'] ?? null,
+                'ios.entitlements' => $ios['entitlements'] ?? null,
             ];
-            if ($fragments['android.manifest'] === null && $fragments['ios.infoPlist'] === null) {
-                $diagnostics[] = $this->error($path, 'Option must declare android.manifest or ios.infoPlist.');
+            if (array_filter($fragments, static fn (mixed $fragment): bool => $fragment !== null) === []) {
+                $diagnostics[] = $this->error($path, 'Option must declare android.manifest, ios.infoPlist or ios.entitlements.');
             }
             foreach ($fragments as $key => $relative) {
                 if ($relative !== null) {

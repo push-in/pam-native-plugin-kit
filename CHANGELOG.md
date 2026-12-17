@@ -3,9 +3,9 @@
 ## Unreleased
 
 - `validate` accepts an option flag whose only fragment is `ios.entitlements` (PAM Native
-  1.59.0), checks that it names a file inside the package, and asks a flag without any
+  1.59.1), checks that it names a file inside the package, and asks a flag without any
   fragment for `android.manifest`, `ios.infoPlist` or `ios.entitlements`. Whether the key
-  is allowed at all still comes from the installed core's schema: 1.58.0 and older refuse it.
+  is allowed at all still comes from the installed core's schema: 1.59.0 and older refuse it.
 
 ## 0.6.2 - 2026-12-14
 

@@ -140,7 +140,7 @@ final class ManifestValidator
             }
         }
 
-        // Option flags (PAM Native 1.57.0; ios.entitlements from 1.59.0): rules
+        // Option flags (PAM Native 1.57.0; ios.entitlements from 1.59.1): rules
         // the core enforces on top of its schema.
         $options = $manifest['options'] ?? null;
         $flags = is_array($options) ? ($options['flags'] ?? []) : [];

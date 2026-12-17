@@ -24,7 +24,7 @@ final readonly class CoreSchema
     public const string CORE_PACKAGE = 'pushinbr/pam-native';
 
     /** Core release the bundled copy was taken from. */
-    public const string BUNDLED_CORE_VERSION = '1.57.0';
+    public const string BUNDLED_CORE_VERSION = '1.59.1';
 
     /** Location of the schema inside the pushinbr/pam-native package. */
     public const string CORE_RELATIVE_PATH = 'packages/native/resources/pam-native.plugin.schema.json';

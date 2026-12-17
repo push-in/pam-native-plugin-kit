@@ -3,10 +3,10 @@
 ## Unreleased
 
 - `validate` accepts an option flag whose only fragment is `ios.entitlements` (PAM Native
-  1.59.1), checks that it names a file inside the package, and asks a flag without any
+  1.59.2), checks that it names a file inside the package, and asks a flag without any
   fragment for `android.manifest`, `ios.infoPlist` or `ios.entitlements`. Whether the key
   is allowed at all still comes from the installed core's schema: 1.59.0 and older refuse it.
-- The bundled plugin schema is the one of PAM Native 1.59.1, which adds
+- The bundled plugin schema is the one of PAM Native 1.59.2, which adds
   `ios.entitlements` to option flags and `android.firebaseMessaging` /
   `ios.firebaseMessaging` for a plugin that needs Firebase Cloud Messaging.
 

@@ -364,14 +364,14 @@ $test('validates option flags like the core does', static function () use ($expe
     $remove($root);
 });
 
-$test('an option flag may carry only an entitlements fragment (PAM Native 1.59.1)', static function () use ($expect, $temporary, $remove): void {
+$test('an option flag may carry only an entitlements fragment (PAM Native 1.59.2)', static function () use ($expect, $temporary, $remove): void {
     $root = $temporary('pam-plugin-option-entitlements');
     mkdir($root.'/ios/options', 0777, true);
     file_put_contents($root.'/ios/options/signin.entitlements', '<plist/>');
     $manifest = [
         'version' => 1,
         'protocol' => 1,
-        'pamNative' => ['minimum' => '1.59.1', 'maximumExclusive' => '2.0.0'],
+        'pamNative' => ['minimum' => '1.59.2', 'maximumExclusive' => '2.0.0'],
         'options' => [
             'configKey' => 'credentials',
             'flags' => [
@@ -382,7 +382,7 @@ $test('an option flag may carry only an entitlements fragment (PAM Native 1.59.1
         ],
     ];
     // Messages by path, from the kit's own rules: whether the schema of the
-    // installed core knows ios.entitlements (1.59.1+) or not, the kit must not
+    // installed core knows ios.entitlements (1.59.2+) or not, the kit must not
     // ask an entitlements-only flag for another fragment, and checks its path.
     $messages = [];
     foreach ((new ManifestValidator())->validate($manifest, $root)->diagnostics as $diagnostic) {

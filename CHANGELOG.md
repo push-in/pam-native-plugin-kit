@@ -11,8 +11,10 @@
   `android.manifestPlaceholder` or `ios.plistKey`, and writes none of them twice; a required
   field has no default, and a field that writes an Android resource or manifest placeholder is
   required or has a default; a default is a value of the field's type (a 32-bit `int`, an
-  `https://` `url`, a `string` of 1 to 4096 bytes without control characters); `description`
-  is one line of at most 512 bytes. `pam-native` 1.59.2 refuses such a plugin at build time.
+  `https://` `url`, a `string` of 1 to 4096 bytes without control characters) that the
+  targets it writes keep as it is (no `${` and no leading `@` or `?`, white space before
+  them included, for `android.manifestPlaceholder`; no `$(` or `${` for `ios.plistKey`);
+  `description` is one line of at most 512 bytes. `pam-native` 1.59.2 refuses such a plugin at build time.
 - The bundled plugin schema is the one of PAM Native 1.59.2, which adds
   `ios.entitlements` to option flags, option `fields` (values an application sets in
   `plugins.<configKey>`; a plugin may declare fields without flags), and

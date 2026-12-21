@@ -443,6 +443,54 @@ $test('option fields follow the core rules the schema cannot express (PAM Native
     $expect(!isset($messages['$.options.fields.traffic.default']) && !isset($messages['$.options.fields.apiKey']), 'Only the broken rules are reported: '.json_encode($messages));
 });
 
+$test('option field defaults follow the rules of the targets they write (PAM Native 1.59.2)', static function () use ($expect): void {
+    $validate = static function (array $fields): array {
+        $manifest = [
+            'version' => 1,
+            'protocol' => 1,
+            'pamNative' => ['minimum' => '1.59.2', 'maximumExclusive' => '2.0.0'],
+            'options' => ['configKey' => 'maps', 'fields' => $fields],
+        ];
+        $messages = [];
+        foreach ((new ManifestValidator(CoreSchema::bundled()))->validate($manifest, sys_get_temp_dir())->diagnostics as $diagnostic) {
+            $messages[$diagnostic->path][] = $diagnostic->message;
+        }
+
+        return $messages;
+    };
+    $placeholder = static fn (string $type, string $default): array => ['type' => $type, 'default' => $default, 'android' => ['manifestPlaceholder' => 'mapsLabel']];
+    $plist = static fn (string $default): array => ['type' => 'string', 'default' => $default, 'ios' => ['plistKey' => 'MapsLabel']];
+    $resource = static fn (string $default): array => ['type' => 'string', 'default' => $default, 'android' => ['resource' => 'maps_label']];
+    $braces = 'Default cannot contain "${": the Android manifest merger reads it as a placeholder of android.manifestPlaceholder; text like this needs a field with android.resource.';
+    $reference = 'Default cannot start with "@" or "?", spaces before them included: Android reads it as a resource reference in android.manifestPlaceholder; text like this needs a field with android.resource.';
+    $build = 'Default cannot contain "$(" or "${": Xcode expands them as build settings in ios.plistKey.';
+    foreach ([
+        [$placeholder('string', 'a ${x} b'), $braces],
+        [$placeholder('string', '@string/app_name'), $reference],
+        [$placeholder('string', "  ?attr/x"), $reference],
+        [$placeholder('string', "\u{000B}@string/app_name"), null], // a control character: the type error comes first
+        [$placeholder('url', 'https://e.com/${x}'), $braces],
+        [$plist('$(PRODUCT_NAME)'), $build],
+        [$plist('a ${x}'), $build],
+        // What the core accepts: the same text through a target that keeps it, or text no target reads.
+        [$resource('a ${x} @b $(c)'), false],
+        [$resource('@string/app_name'), false],
+        [$placeholder('string', 'a @b ?c $(d)'), false],
+        [$plist('@string/app_name ?x $x {y}'), false],
+        [['type' => 'string', 'required' => true, 'android' => ['manifestPlaceholder' => 'mapsLabel'], 'ios' => ['plistKey' => 'MapsLabel']], false],
+    ] as $index => [$field, $message]) {
+        $messages = $validate(['label' => $field]);
+        $got = $messages['$.options.fields.label.default'] ?? [];
+        if ($message === false) {
+            $expect($messages === [], "Case {$index} must pass: ".json_encode($messages));
+        } elseif ($message === null) {
+            $expect($got === ['Default must be a non-empty string of at most 4096 bytes without control characters.'], "Case {$index}: ".json_encode($messages));
+        } else {
+            $expect($got === [$message], "Case {$index} must report \"{$message}\": ".json_encode($messages));
+        }
+    }
+});
+
 $test('bundles the plugin schema of the latest core release',static function () use ($expect): void {
     $installed = CoreSchema::installed();
     $expect($installed !== null, 'pushinbr/pam-native must be installed (require-dev) for this comparison.');

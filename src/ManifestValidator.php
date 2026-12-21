@@ -193,14 +193,20 @@ final class ManifestValidator
             $hasDefault = array_key_exists('default', $field);
             if ($required && $hasDefault) {
                 $diagnostics[] = $this->error($path.'.default', 'A required option field cannot have a default.');
-            } elseif ($hasDefault && is_string($field['type'] ?? null)) {
-                $error = self::fieldValueError($field['type'], $field['default']);
+            }
+            $android = is_array($field['android'] ?? null) ? $field['android'] : [];
+            $ios = is_array($field['ios'] ?? null) ? $field['ios'] : [];
+            if (!$required && $hasDefault && is_string($field['type'] ?? null)) {
+                $error = self::fieldValueError(
+                    $field['type'],
+                    ($android['manifestPlaceholder'] ?? null) !== null,
+                    ($ios['plistKey'] ?? null) !== null,
+                    $field['default'],
+                );
                 if ($error !== null) {
                     $diagnostics[] = $this->error($path.'.default', 'Default '.$error.'.');
                 }
             }
-            $android = is_array($field['android'] ?? null) ? $field['android'] : [];
-            $ios = is_array($field['ios'] ?? null) ? $field['ios'] : [];
             $writes = [
                 'android.resource' => $android['resource'] ?? null,
                 'android.manifestPlaceholder' => $android['manifestPlaceholder'] ?? null,
@@ -350,20 +356,44 @@ final class ManifestValidator
         return true;
     }
 
-    /** Why `$value` is not a value of an option field of `$type`, worded as the core does; null when it is. */
-    private static function fieldValueError(string $type, mixed $value): ?string
+    /**
+     * Why `$value` is not a value of an option field of `$type`, worded as the
+     * core does; null when it is. Like the core, the field's targets matter
+     * too: aapt2 reads a manifest placeholder value starting with `@` or `?`,
+     * after any white space, as a resource reference, the manifest merger reads
+     * `${` as a placeholder, and Xcode expands `$(NAME)` and `${NAME}` in
+     * Info.plist strings.
+     */
+    private static function fieldValueError(string $type, bool $manifestPlaceholder, bool $plistKey, mixed $value): ?string
     {
         $text = is_string($value) && strlen($value) <= self::FIELD_MAX_BYTES && preg_match('/[\x00-\x1f\x7f]/', $value) !== 1
             ? $value
             : null;
 
-        return match ($type) {
+        $error = match ($type) {
             'bool' => is_bool($value) ? null : 'must be true or false',
             'int' => is_int($value) && $value >= -2147483648 && $value <= 2147483647 ? null : 'must be an integer from -2147483648 through 2147483647',
             'string' => $text !== null && $text !== '' ? null : 'must be a non-empty string of at most '.self::FIELD_MAX_BYTES.' bytes without control characters',
             'url' => $text !== null && preg_match('~^https://[^\s/?#@]+(?:[/?#][^\s]*)?$~D', $text) === 1 ? null : 'must be an https:// URL of at most '.self::FIELD_MAX_BYTES.' bytes',
             default => null, // an unknown type is the schema's error
         };
+        if ($error !== null || !is_string($value)) {
+            return $error;
+        }
+        if ($manifestPlaceholder) {
+            if (str_contains($value, '${')) {
+                return 'cannot contain "${": the Android manifest merger reads it as a placeholder of android.manifestPlaceholder; text like this needs a field with android.resource';
+            }
+            $start = ltrim($value, " \t\n\r\v\f");
+            if (str_starts_with($start, '@') || str_starts_with($start, '?')) {
+                return 'cannot start with "@" or "?", spaces before them included: Android reads it as a resource reference in android.manifestPlaceholder; text like this needs a field with android.resource';
+            }
+        }
+        if ($plistKey && (str_contains($value, '${') || str_contains($value, '$('))) {
+            return 'cannot contain "$(" or "${": Xcode expands them as build settings in ios.plistKey';
+        }
+
+        return null;
     }
 
     private function error(string $path, string $message): Diagnostic

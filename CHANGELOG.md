@@ -6,9 +6,18 @@
   1.59.2), checks that it names a file inside the package, and asks a flag without any
   fragment for `android.manifest`, `ios.infoPlist` or `ios.entitlements`. Whether the key
   is allowed at all still comes from the installed core's schema: 1.59.0 and older refuse it.
+- `validate` applies the core's rules for option fields (PAM Native 1.59.2) that the schema
+  cannot express: a field does not share a flag's name, declares `android.resource`,
+  `android.manifestPlaceholder` or `ios.plistKey`, and writes none of them twice; a required
+  field has no default, and a field that writes an Android resource or manifest placeholder is
+  required or has a default; a default is a value of the field's type (a 32-bit `int`, an
+  `https://` `url`, a `string` of 1 to 4096 bytes without control characters); `description`
+  is one line of at most 512 bytes. `pam-native` 1.59.2 refuses such a plugin at build time.
 - The bundled plugin schema is the one of PAM Native 1.59.2, which adds
-  `ios.entitlements` to option flags and `android.firebaseMessaging` /
-  `ios.firebaseMessaging` for a plugin that needs Firebase Cloud Messaging.
+  `ios.entitlements` to option flags, option `fields` (values an application sets in
+  `plugins.<configKey>`; a plugin may declare fields without flags), and
+  `android.firebaseMessaging` / `ios.firebaseMessaging` for a plugin that needs Firebase
+  Cloud Messaging.
 
 ## 0.6.2 - 2026-12-14
 

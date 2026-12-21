@@ -16,6 +16,9 @@ final class ManifestValidator
 
     private const int MAX_SCHEMA_ERRORS = 100;
 
+    /** Bytes of a string or url option field value, as in the core. */
+    private const int FIELD_MAX_BYTES = 4096;
+
     /** Manifest fields naming files or directories that must exist inside the package. */
     private const array PACKAGE_PATHS = [
         'android' => ['sourceDirs', 'resourceDirs', 'assetDirs', 'jniLibDirs', 'localAars'],
@@ -170,6 +173,58 @@ final class ManifestValidator
             }
         }
 
+        // Option fields (PAM Native 1.59.2): rules the core enforces on top of
+        // its schema, where the field's type decides what its default may be.
+        $fields = is_array($options) ? ($options['fields'] ?? []) : [];
+        $targets = [];
+        foreach (is_array($fields) ? $fields : [] as $name => $field) {
+            if (!is_array($field)) {
+                continue;
+            }
+            $path = '$.options.fields.'.$name;
+            if (is_array($flags) && array_key_exists($name, $flags)) {
+                $diagnostics[] = $this->error($path, 'Option field must not have the name of a flag.');
+            }
+            $description = $field['description'] ?? null;
+            if (is_string($description) && (strpbrk($description, "\n\r\0") !== false || strlen($description) > 512)) {
+                $diagnostics[] = $this->error($path.'.description', 'Option description must be one line of at most 512 bytes.');
+            }
+            $required = ($field['required'] ?? false) === true;
+            $hasDefault = array_key_exists('default', $field);
+            if ($required && $hasDefault) {
+                $diagnostics[] = $this->error($path.'.default', 'A required option field cannot have a default.');
+            } elseif ($hasDefault && is_string($field['type'] ?? null)) {
+                $error = self::fieldValueError($field['type'], $field['default']);
+                if ($error !== null) {
+                    $diagnostics[] = $this->error($path.'.default', 'Default '.$error.'.');
+                }
+            }
+            $android = is_array($field['android'] ?? null) ? $field['android'] : [];
+            $ios = is_array($field['ios'] ?? null) ? $field['ios'] : [];
+            $writes = [
+                'android.resource' => $android['resource'] ?? null,
+                'android.manifestPlaceholder' => $android['manifestPlaceholder'] ?? null,
+                'ios.plistKey' => $ios['plistKey'] ?? null,
+            ];
+            if (array_filter($writes, static fn (mixed $target): bool => $target !== null) === []) {
+                $diagnostics[] = $this->error($path, 'Option field must declare android.resource, android.manifestPlaceholder or ios.plistKey.');
+            }
+            // The plugin's Android code and manifest reference the resource or
+            // placeholder, so a build without a value would not compile.
+            if (!$required && !$hasDefault && ($writes['android.resource'] !== null || $writes['android.manifestPlaceholder'] !== null)) {
+                $diagnostics[] = $this->error($path, 'Option field that writes an Android resource or manifest placeholder must be required or have a default.');
+            }
+            foreach ($writes as $kind => $target) {
+                if (!is_string($target)) {
+                    continue;
+                }
+                if (isset($targets[$kind][$target])) {
+                    $diagnostics[] = $this->error($path.'.'.$kind, 'Option fields '.$targets[$kind][$target].' and '.$name.' both write '.$kind.' '.$target.'.');
+                }
+                $targets[$kind][$target] ??= (string) $name;
+            }
+        }
+
         $packages = is_array($manifest['ios'] ?? null) ? ($manifest['ios']['swiftPackages'] ?? []) : [];
         $urls = [];
         foreach (is_array($packages) ? $packages : [] as $index => $package) {
@@ -293,6 +348,22 @@ final class ManifestValidator
             }
         }
         return true;
+    }
+
+    /** Why `$value` is not a value of an option field of `$type`, worded as the core does; null when it is. */
+    private static function fieldValueError(string $type, mixed $value): ?string
+    {
+        $text = is_string($value) && strlen($value) <= self::FIELD_MAX_BYTES && preg_match('/[\x00-\x1f\x7f]/', $value) !== 1
+            ? $value
+            : null;
+
+        return match ($type) {
+            'bool' => is_bool($value) ? null : 'must be true or false',
+            'int' => is_int($value) && $value >= -2147483648 && $value <= 2147483647 ? null : 'must be an integer from -2147483648 through 2147483647',
+            'string' => $text !== null && $text !== '' ? null : 'must be a non-empty string of at most '.self::FIELD_MAX_BYTES.' bytes without control characters',
+            'url' => $text !== null && preg_match('~^https://[^\s/?#@]+(?:[/?#][^\s]*)?$~D', $text) === 1 ? null : 'must be an https:// URL of at most '.self::FIELD_MAX_BYTES.' bytes',
+            default => null, // an unknown type is the schema's error
+        };
     }
 
     private function error(string $path, string $message): Diagnostic

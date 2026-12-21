@@ -395,6 +395,54 @@ $test('an option flag may carry only an entitlements fragment (PAM Native 1.59.2
     $remove($root);
 });
 
+$test('option fields follow the core rules the schema cannot express (PAM Native 1.59.2)', static function () use ($expect, $paths): void {
+    $manifest = [
+        'version' => 1,
+        'protocol' => 1,
+        'pamNative' => ['minimum' => '1.59.2', 'maximumExclusive' => '2.0.0'],
+        'options' => [
+            'configKey' => 'maps',
+            'fields' => [
+                'apiKey' => ['type' => 'string', 'required' => true, 'description' => 'Maps API key.', 'android' => ['manifestPlaceholder' => 'mapsApiKey'], 'ios' => ['plistKey' => 'MapsApiKey']],
+                'endpoint' => ['type' => 'url', 'default' => 'https://maps.example.com/v1', 'android' => ['resource' => 'maps_endpoint']],
+                'zoom' => ['type' => 'int', 'default' => -12, 'android' => ['resource' => 'maps_zoom']],
+                'traffic' => ['type' => 'bool', 'ios' => ['plistKey' => 'MapsTraffic']],
+            ],
+        ],
+    ];
+    // A plugin may declare fields without flags: the bundled 1.59.2 schema and the kit's rules agree.
+    $result = (new ManifestValidator(CoreSchema::bundled()))->validate($manifest, sys_get_temp_dir());
+    $expect($result->passed(), 'Valid fields must pass: '.implode(', ', $paths($result)));
+
+    $broken = $manifest;
+    $broken['options']['flags'] = ['traffic' => ['ios' => ['infoPlist' => 'ios/traffic.plist']]];
+    $broken['options']['fields']['apiKey']['default'] = 'key';
+    $broken['options']['fields']['apiKey']['description'] = str_repeat('é', 300); // 300 characters, 600 bytes
+    $broken['options']['fields']['endpoint']['default'] = 'http://maps.example.com';
+    $broken['options']['fields']['zoom']['default'] = 2147483648;
+    $broken['options']['fields']['label'] = ['type' => 'string', 'default' => "a\tb", 'android' => ['resource' => 'maps_zoom']];
+    $broken['options']['fields']['pin'] = ['type' => 'string', 'android' => ['manifestPlaceholder' => 'mapsPin']];
+    $broken['options']['fields']['nothing'] = ['type' => 'bool', 'default' => true];
+    $messages = [];
+    foreach ((new ManifestValidator(CoreSchema::bundled()))->validate($broken, sys_get_temp_dir())->diagnostics as $diagnostic) {
+        $messages[$diagnostic->path][] = $diagnostic->message;
+    }
+    foreach ([
+        '$.options.fields.traffic' => 'Option field must not have the name of a flag.',
+        '$.options.fields.apiKey.default' => 'A required option field cannot have a default.',
+        '$.options.fields.apiKey.description' => 'Option description must be one line of at most 512 bytes.',
+        '$.options.fields.endpoint.default' => 'Default must be an https:// URL of at most 4096 bytes.',
+        '$.options.fields.zoom.default' => 'Default must be an integer from -2147483648 through 2147483647.',
+        '$.options.fields.label.default' => 'Default must be a non-empty string of at most 4096 bytes without control characters.',
+        '$.options.fields.label.android.resource' => 'Option fields zoom and label both write android.resource maps_zoom.',
+        '$.options.fields.pin' => 'Option field that writes an Android resource or manifest placeholder must be required or have a default.',
+        '$.options.fields.nothing' => 'Option field must declare android.resource, android.manifestPlaceholder or ios.plistKey.',
+    ] as $path => $message) {
+        $expect(in_array($message, $messages[$path] ?? [], true), "Missing \"{$message}\" at {$path}: ".json_encode($messages));
+    }
+    $expect(!isset($messages['$.options.fields.traffic.default']) && !isset($messages['$.options.fields.apiKey']), 'Only the broken rules are reported: '.json_encode($messages));
+});
+
 $test('bundles the plugin schema of the latest core release',static function () use ($expect): void {
     $installed = CoreSchema::installed();
     $expect($installed !== null, 'pushinbr/pam-native must be installed (require-dev) for this comparison.');

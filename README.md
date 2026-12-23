@@ -27,7 +27,7 @@ Inside a PAM project, as a development tool:
 pam composer require --dev pushinbr/pam-native-plugin-kit
 ```
 
-The kit is plain PHP; its one runtime dependency is [`opis/json-schema`](#evaluated-packages). `validate` and `conformance` judge a manifest by the plugin schema of the `pushinbr/pam-native` installed in the same project, so a key is accepted exactly when the core you build with accepts it. Without an installed core they fall back to a bundled copy of the schema from PAM Native 1.59.2. Its CLI is `vendor/bin/pam-native-plugin`; run it on PAM's PHP runtime with `pam exec` as shown below. New to PAM? `pam init my-app --template native` creates a PAM Native project (see the [PAM Native overview](https://pamphp.com/native/overview/)).
+The kit is plain PHP; its one runtime dependency is [`opis/json-schema`](#evaluated-packages). `validate` and `conformance` judge a manifest by the plugin schema of the `pushinbr/pam-native` installed in the same project, so a key is accepted exactly when the core you build with accepts it. Without an installed core they fall back to a bundled copy of the schema from PAM Native 1.60.0. Its CLI is `vendor/bin/pam-native-plugin`; run it on PAM's PHP runtime with `pam exec` as shown below. New to PAM? `pam init my-app --template native` creates a PAM Native project (see the [PAM Native overview](https://pamphp.com/native/overview/)).
 
 <a id="quick-example"></a>
 ## <picture><img src=".github/assets/icons/code.svg" width="22" height="22" alt=""></picture> Quick example

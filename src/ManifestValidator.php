@@ -16,6 +16,12 @@ final class ManifestValidator
 
     private const int MAX_SCHEMA_ERRORS = 100;
 
+    /**
+     * Code of the diagnostic for a README compatibility row that does not
+     * match pamNative: `| PAM Native | X to < Y | From `pam-native.plugin.json` … |`.
+     */
+    public const string README_COMPATIBILITY = 'readme-compatibility';
+
     /** Manifest fields naming files or directories that must exist inside the package. */
     private const array PACKAGE_PATHS = [
         'android' => ['sourceDirs', 'resourceDirs', 'assetDirs', 'jniLibDirs', 'localAars'],
@@ -64,7 +70,63 @@ final class ManifestValidator
 
         // The decoded object keeps {} and [] apart for the schema; the array
         // form drives the package checks.
-        return $this->check($document, $manifest, dirname(realpath($path) ?: $path));
+        $packageRoot = dirname(realpath($path) ?: $path);
+        $result = $this->check($document, $manifest, $packageRoot);
+
+        return new ValidationResult([...$result->diagnostics, ...$this->readmeDiagnostics($manifest, $packageRoot)]);
+    }
+
+    /**
+     * The package README's compatibility row, when it says it comes from this
+     * manifest, must show its range: plugin READMEs once promised "0.8.0 to
+     * < 2.0.0" while the manifest asked for 1.53.1, and Composer and the CLI
+     * refused the versions in between. A README without that row, or whose
+     * row names another source (`From `composer.json``), is not checked.
+     *
+     * @param array<mixed> $manifest
+     * @return list<Diagnostic>
+     */
+    private function readmeDiagnostics(array $manifest, string $packageRoot): array
+    {
+        $readme = $packageRoot.DIRECTORY_SEPARATOR.'README.md';
+        if (!is_file($readme)) {
+            return [];
+        }
+        $size = filesize($readme);
+        $contents = $size === false || $size > self::MAX_BYTES ? false : file_get_contents($readme);
+        if ($contents === false) {
+            return [new Diagnostic(DiagnosticSeverity::Error, 'README.md', 'README.md cannot be read or exceeds the one MiB safety limit.', self::README_COMPATIBILITY)];
+        }
+
+        $compatibility = $manifest['pamNative'] ?? null;
+        $minimum = is_array($compatibility) ? ($compatibility['minimum'] ?? null) : null;
+        $maximum = is_array($compatibility) ? ($compatibility['maximumExclusive'] ?? null) : null;
+        if (!is_string($minimum) || !is_string($maximum)) {
+            // The schema already reports a missing or malformed pamNative.
+            return [];
+        }
+
+        $diagnostics = [];
+        foreach (preg_split('/\R/', $contents) ?: [] as $index => $line) {
+            $cells = array_map('trim', explode('|', trim($line)));
+            // "| PAM Native | X to < Y | From `pam-native.plugin.json`… |" splits into
+            // ['', 'PAM Native', 'X to < Y', 'From …', ''].
+            if (count($cells) < 5 || $cells[0] !== '' || $cells[1] !== 'PAM Native'
+                || !str_starts_with($cells[3], 'From `pam-native.plugin.json`')) {
+                continue;
+            }
+            $expected = "{$minimum} to < {$maximum}";
+            if ($cells[2] !== $expected) {
+                $diagnostics[] = new Diagnostic(
+                    DiagnosticSeverity::Error,
+                    'README.md:'.($index + 1),
+                    "README says PAM Native \"{$cells[2]}\" from pam-native.plugin.json, but the manifest's pamNative is \"{$expected}\".",
+                    self::README_COMPATIBILITY,
+                );
+            }
+        }
+
+        return $diagnostics;
     }
 
     /**

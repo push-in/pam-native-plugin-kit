@@ -36,7 +36,8 @@ try {
         $validator = new ManifestValidator();
         $result = $validator->validateFile($arguments[0]);
         foreach ($result->diagnostics as $diagnostic) {
-            fwrite(STDERR, strtoupper($diagnostic->severity->name)." {$diagnostic->path}: {$diagnostic->message}\n");
+            $code = $diagnostic->code === null ? '' : " [{$diagnostic->code}]";
+            fwrite(STDERR, strtoupper($diagnostic->severity->name)."{$code} {$diagnostic->path}: {$diagnostic->message}\n");
         }
         if (!$result->passed()) {
             exit(1);

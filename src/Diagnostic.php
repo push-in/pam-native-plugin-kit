@@ -10,6 +10,8 @@ final readonly class Diagnostic
         public DiagnosticSeverity $severity,
         public string $path,
         public string $message,
+        /** Stable identifier of the rule, for diagnostics a script may want to match (see ManifestValidator). */
+        public ?string $code = null,
     ) {
     }
 }

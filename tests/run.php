@@ -441,6 +441,75 @@ PHP);
     $remove(dirname($root));
 });
 
+// A README row that says it comes from the manifest must show the manifest's range:
+// 14 plugin READMEs promised older cores than their manifests accept (push-in/pam-team#147).
+$test('checks the README compatibility row against pamNative', static function () use ($expect, $temporary, $remove): void {
+    $root = $temporary('pam-plugin-readme');
+    file_put_contents($root.'/pam-native.plugin.json', json_encode([
+        'version' => 1,
+        'protocol' => 1,
+        'pamNative' => ['minimum' => '1.53.1', 'maximumExclusive' => '2.0.0'],
+        'capabilities' => ['required' => ['runtime.modules.v1']],
+    ], JSON_THROW_ON_ERROR));
+    $readme = static fn (string $row): string => "# Plugin\n\n| Requirement | Version | Notes |\n| --- | --- | --- |\n| PHP | 8.5+ | |\n{$row}\n";
+    $validate = static function (?string $contents) use ($root) {
+        if ($contents === null) {
+            @unlink($root.'/README.md');
+        } else {
+            file_put_contents($root.'/README.md', $contents);
+        }
+
+        return (new ManifestValidator())->validateFile($root.'/pam-native.plugin.json');
+    };
+    $describe = static fn ($result): string => implode('; ', array_map(
+        static fn ($diagnostic): string => "{$diagnostic->path} {$diagnostic->message}",
+        $result->diagnostics,
+    ));
+    try {
+        // 1. The row matches the manifest, with notes after the source.
+        $result = $validate($readme('| PAM Native | 1.53.1 to < 2.0.0 | From `pam-native.plugin.json` (plugin options need 1.53.1); PHP 8.5+ |'));
+        $expect($result->passed(), 'A matching row must pass: '.$describe($result));
+
+        // 2. The row promises a wider range: an error on its line, with the rule's code.
+        $result = $validate($readme('| PAM Native | 0.8.0 to < 2.0.0 | From `pam-native.plugin.json`; PHP 8.5+ |'));
+        $expect(!$result->passed(), 'A diverging minimum must fail.');
+        $expect(count($result->diagnostics) === 1, $describe($result));
+        $diagnostic = $result->diagnostics[0];
+        $expect($diagnostic->path === 'README.md:6', $diagnostic->path);
+        $expect($diagnostic->code === ManifestValidator::README_COMPATIBILITY);
+        $expect(str_contains($diagnostic->message, '"0.8.0 to < 2.0.0"') && str_contains($diagnostic->message, '"1.53.1 to < 2.0.0"'), $diagnostic->message);
+        // The upper bound counts too.
+        $expect(!$validate($readme('| PAM Native | 1.53.1 to < 3.0.0 | From `pam-native.plugin.json` |'))->passed(), 'A diverging maximum must fail.');
+        // Every matching row is checked, each on its own line.
+        $result = $validate($readme("| PAM Native | 1.53.1 to < 2.0.0 | From `pam-native.plugin.json` |\n\n| PAM Native | 1.0.35 to < 2.0.0 | From `pam-native.plugin.json` |"));
+        $expect(array_map(static fn ($d): string => $d->path, $result->diagnostics) === ['README.md:8'], $describe($result));
+
+        // 3. No README, or a README without the row.
+        $expect($validate(null)->passed(), 'A package without README.md must pass.');
+        $expect($validate("# Plugin\n\nInside a PAM Native project (core 1.55 or later).\n")->passed(), 'A README without the row must pass.');
+
+        // 4. A row that names another source is not the manifest's to check.
+        $expect($validate($readme('| PAM Native | ^1.13 | From `composer.json`; PHP 8.5+ |'))->passed(), 'A row from composer.json must pass.');
+
+        // The CLI exits non-zero and prints the code and the line.
+        file_put_contents($root.'/README.md', $readme('| PAM Native | 1.46.0 to < 2.0.0 | From `pam-native.plugin.json` |'));
+        $process = proc_open(
+            [PHP_BINARY, dirname(__DIR__).'/bin/pam-native-plugin', 'validate', $root.'/pam-native.plugin.json'],
+            [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $pipes,
+        );
+        $expect(is_resource($process), 'The CLI did not start');
+        stream_get_contents($pipes[1]);
+        $error = (string) stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        $expect(proc_close($process) === 1, 'validate must exit 1 on a diverging README.');
+        $expect(str_contains($error, 'ERROR [readme-compatibility] README.md:6: README says PAM Native "1.46.0 to < 2.0.0"'), $error);
+    } finally {
+        $remove($root);
+    }
+});
+
 // No tracked file outside the changelogs names a domain the project does not own: whoever
 // registers it would serve the schemas editors fetch through $id (push-in/pam-team#396).
 $test('names no domain the project does not own', static function () use ($expect): void {

@@ -20,6 +20,14 @@
   `plugins.<configKey>`; a plugin may declare fields without flags), and
   `android.firebaseMessaging` / `ios.firebaseMessaging` for a plugin that needs Firebase
   Cloud Messaging.
+- `validate` (and the manifest check of `conformance`) reads the `README.md` next to the
+  manifest: a compatibility row `| PAM Native | X to < Y | From `pam-native.plugin.json` … |`
+  must show the manifest's `pamNative` range. A different range is an error on that README
+  line, with the code `readme-compatibility` (`ManifestValidator::README_COMPATIBILITY`, and
+  `[readme-compatibility]` in the CLI output). Fourteen plugin READMEs promised cores older
+  than their manifests accept, which Composer and the CLI then refused. A README without the
+  row, or whose row names another source, is not checked.
+- `Diagnostic` has an optional `code`; the existing diagnostics leave it `null`.
 
 ## 0.6.2 - 2026-12-14
 

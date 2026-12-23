@@ -100,7 +100,7 @@ The runner reads at most 1 MiB per document, 256 native source files and 16 MiB 
 | API | Responsibility |
 | --- | --- |
 | `Scaffolder` | Create a cross-platform plugin repository with CI. |
-| `ManifestValidator` | Validate a manifest against the core's plugin schema, then check package paths, unique names and version bounds. |
+| `ManifestValidator` | Validate a manifest against the core's plugin schema, then check package paths, unique names and version bounds; `validateFile()` also checks the README's `PAM Native` compatibility row against `pamNative`. |
 | `CoreSchema` | Locate the installed core's plugin schema, or the bundled copy. |
 | `IdlCompiler` | Generate deterministic PHP, Kotlin, and Swift types from one IDL. |
 | `ConformanceRunner` / `ConformanceReport` | Run the eight portable checks and export the report. |
@@ -121,6 +121,7 @@ All coded states, kinds, and variants are sequential integer-backed enums. Use e
 ## <picture><img src=".github/assets/icons/bug.svg" width="22" height="22" alt=""></picture> Troubleshooting
 
 - **Validation reports missing files:** compare paths with the package root in the manifest.
+- **`ERROR [readme-compatibility] README.md:<line>`:** the README's row `| PAM Native | X to < Y | From \`pam-native.plugin.json\` … |` shows another range than the manifest's `pamNative`. The manifest is what Composer and the CLI enforce: copy its `minimum` and `maximumExclusive` into the row. A row that names another source (`From \`composer.json\``) is not checked.
 - **Generated languages disagree:** remove handwritten copies and regenerate from the IDL.
 - **CI has a dirty diff:** run compile locally and commit deterministic output.
 - **Native integration is stale:** run `pam doctor --fix`, rebuild the native host, and inspect the first reported diagnostic.

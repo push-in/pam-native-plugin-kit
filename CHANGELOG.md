@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.3 - 2026-12-23
 
 - `validate` accepts an option flag whose only fragment is `ios.entitlements` (PAM Native
   1.60.0), checks that it names a file inside the package, and asks a flag without any

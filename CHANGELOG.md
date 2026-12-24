@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- The development requirement on `pushinbr/pam-native` is `^1.60`, the release whose plugin
+  schema the kit bundles, so the contracts pass with `--prefer-lowest` as pam's certification
+  runs them; CI now runs them with the lowest dependencies too.
+
 ## 0.6.3 - 2026-12-23
 
 - `validate` accepts an option flag whose only fragment is `ios.entitlements` (PAM Native

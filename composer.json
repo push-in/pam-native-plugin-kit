@@ -12,7 +12,7 @@
         "opis/json-schema": "^2.6.2"
     },
     "require-dev": {
-        "pushinbr/pam-native": "^1.57"
+        "pushinbr/pam-native": "^1.60"
     },
     "suggest": {
         "pushinbr/pam-native": "Validate manifests against the schema of the PAM Native release the plugin builds with (a bundled copy is used otherwise) and run the mobile runtime audit in conformance."

@@ -1,7 +1,25 @@
 # Changelog
 
-## Unreleased
+## 0.6.3 - 2026-12-23
 
+- `validate` accepts an option flag whose only fragment is `ios.entitlements` (PAM Native
+  1.60.0), checks that it names a file inside the package, and asks a flag without any
+  fragment for `android.manifest`, `ios.infoPlist` or `ios.entitlements`. Whether the key
+  is allowed at all still comes from the installed core's schema: 1.59.1 and older refuse it.
+- `validate` applies the core's rules for option fields (PAM Native 1.60.0) that the schema
+  cannot express: a field does not share a flag's name, declares `android.resource`,
+  `android.manifestPlaceholder` or `ios.plistKey`, and writes none of them twice; a required
+  field has no default, and a field that writes an Android resource or manifest placeholder is
+  required or has a default; a default is a value of the field's type (a 32-bit `int`, an
+  `https://` `url`, a `string` of 1 to 4096 bytes without control characters) that the
+  targets it writes keep as it is (no `${` and no leading `@` or `?`, white space before
+  them included, for `android.manifestPlaceholder`; no `$(` or `${` for `ios.plistKey`);
+  `description` is one line of at most 512 bytes. `pam-native` 1.60.0 refuses such a plugin at build time.
+- The bundled plugin schema is the one of PAM Native 1.60.0, which adds
+  `ios.entitlements` to option flags, option `fields` (values an application sets in
+  `plugins.<configKey>`; a plugin may declare fields without flags), and
+  `android.firebaseMessaging` / `ios.firebaseMessaging` for a plugin that needs Firebase
+  Cloud Messaging.
 - `validate` (and the manifest check of `conformance`) reads the `README.md` next to the
   manifest: a compatibility row `| PAM Native | X to < Y | From `pam-native.plugin.json` … |`
   must show the manifest's `pamNative` range. A different range is an error on that README

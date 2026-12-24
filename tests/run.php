@@ -364,6 +364,133 @@ $test('validates option flags like the core does', static function () use ($expe
     $remove($root);
 });
 
+$test('an option flag may carry only an entitlements fragment (PAM Native 1.60.0)', static function () use ($expect, $temporary, $remove): void {
+    $root = $temporary('pam-plugin-option-entitlements');
+    mkdir($root.'/ios/options', 0777, true);
+    file_put_contents($root.'/ios/options/signin.entitlements', '<plist/>');
+    $manifest = [
+        'version' => 1,
+        'protocol' => 1,
+        'pamNative' => ['minimum' => '1.60.0', 'maximumExclusive' => '2.0.0'],
+        'options' => [
+            'configKey' => 'credentials',
+            'flags' => [
+                'appleSignIn' => ['ios' => ['entitlements' => 'ios/options/signin.entitlements']],
+                'missing' => ['ios' => ['entitlements' => 'ios/options/missing.entitlements']],
+                'directory' => ['ios' => ['entitlements' => 'ios/options']],
+            ],
+        ],
+    ];
+    // Messages by path, from the kit's own rules: whether the schema of the
+    // installed core knows ios.entitlements (1.60.0+) or not, the kit must not
+    // ask an entitlements-only flag for another fragment, and checks its path.
+    $messages = [];
+    foreach ((new ManifestValidator())->validate($manifest, $root)->diagnostics as $diagnostic) {
+        $messages[$diagnostic->path][] = $diagnostic->message;
+    }
+    $expect(!isset($messages['$.options.flags.appleSignIn']), 'An entitlements-only flag declares a fragment: '.json_encode($messages));
+    $expect(!in_array('Path does not exist inside the package.', $messages['$.options.flags.appleSignIn.ios.entitlements'] ?? [], true), 'An existing entitlements file is accepted.');
+    $expect(in_array('Path does not exist inside the package.', $messages['$.options.flags.missing.ios.entitlements'] ?? [], true), 'A missing entitlements file is refused: '.json_encode($messages));
+    $expect(in_array('Path must be a file.', $messages['$.options.flags.directory.ios.entitlements'] ?? [], true), 'An entitlements directory is refused: '.json_encode($messages));
+    $remove($root);
+});
+
+$test('option fields follow the core rules the schema cannot express (PAM Native 1.60.0)', static function () use ($expect, $paths): void {
+    $manifest = [
+        'version' => 1,
+        'protocol' => 1,
+        'pamNative' => ['minimum' => '1.60.0', 'maximumExclusive' => '2.0.0'],
+        'options' => [
+            'configKey' => 'maps',
+            'fields' => [
+                'apiKey' => ['type' => 'string', 'required' => true, 'description' => 'Maps API key.', 'android' => ['manifestPlaceholder' => 'mapsApiKey'], 'ios' => ['plistKey' => 'MapsApiKey']],
+                'endpoint' => ['type' => 'url', 'default' => 'https://maps.example.com/v1', 'android' => ['resource' => 'maps_endpoint']],
+                'zoom' => ['type' => 'int', 'default' => -12, 'android' => ['resource' => 'maps_zoom']],
+                'traffic' => ['type' => 'bool', 'ios' => ['plistKey' => 'MapsTraffic']],
+            ],
+        ],
+    ];
+    // A plugin may declare fields without flags: the bundled 1.60.0 schema and the kit's rules agree.
+    $result = (new ManifestValidator(CoreSchema::bundled()))->validate($manifest, sys_get_temp_dir());
+    $expect($result->passed(), 'Valid fields must pass: '.implode(', ', $paths($result)));
+
+    $broken = $manifest;
+    $broken['options']['flags'] = ['traffic' => ['ios' => ['infoPlist' => 'ios/traffic.plist']]];
+    $broken['options']['fields']['apiKey']['default'] = 'key';
+    $broken['options']['fields']['apiKey']['description'] = str_repeat('é', 300); // 300 characters, 600 bytes
+    $broken['options']['fields']['endpoint']['default'] = 'http://maps.example.com';
+    $broken['options']['fields']['zoom']['default'] = 2147483648;
+    $broken['options']['fields']['label'] = ['type' => 'string', 'default' => "a\tb", 'android' => ['resource' => 'maps_zoom']];
+    $broken['options']['fields']['pin'] = ['type' => 'string', 'android' => ['manifestPlaceholder' => 'mapsPin']];
+    $broken['options']['fields']['nothing'] = ['type' => 'bool', 'default' => true];
+    $messages = [];
+    foreach ((new ManifestValidator(CoreSchema::bundled()))->validate($broken, sys_get_temp_dir())->diagnostics as $diagnostic) {
+        $messages[$diagnostic->path][] = $diagnostic->message;
+    }
+    foreach ([
+        '$.options.fields.traffic' => 'Option field must not have the name of a flag.',
+        '$.options.fields.apiKey.default' => 'A required option field cannot have a default.',
+        '$.options.fields.apiKey.description' => 'Option description must be one line of at most 512 bytes.',
+        '$.options.fields.endpoint.default' => 'Default must be an https:// URL of at most 4096 bytes.',
+        '$.options.fields.zoom.default' => 'Default must be an integer from -2147483648 through 2147483647.',
+        '$.options.fields.label.default' => 'Default must be a non-empty string of at most 4096 bytes without control characters.',
+        '$.options.fields.label.android.resource' => 'Option fields zoom and label both write android.resource maps_zoom.',
+        '$.options.fields.pin' => 'Option field that writes an Android resource or manifest placeholder must be required or have a default.',
+        '$.options.fields.nothing' => 'Option field must declare android.resource, android.manifestPlaceholder or ios.plistKey.',
+    ] as $path => $message) {
+        $expect(in_array($message, $messages[$path] ?? [], true), "Missing \"{$message}\" at {$path}: ".json_encode($messages));
+    }
+    $expect(!isset($messages['$.options.fields.traffic.default']) && !isset($messages['$.options.fields.apiKey']), 'Only the broken rules are reported: '.json_encode($messages));
+});
+
+$test('option field defaults follow the rules of the targets they write (PAM Native 1.60.0)', static function () use ($expect): void {
+    $validate = static function (array $fields): array {
+        $manifest = [
+            'version' => 1,
+            'protocol' => 1,
+            'pamNative' => ['minimum' => '1.60.0', 'maximumExclusive' => '2.0.0'],
+            'options' => ['configKey' => 'maps', 'fields' => $fields],
+        ];
+        $messages = [];
+        foreach ((new ManifestValidator(CoreSchema::bundled()))->validate($manifest, sys_get_temp_dir())->diagnostics as $diagnostic) {
+            $messages[$diagnostic->path][] = $diagnostic->message;
+        }
+
+        return $messages;
+    };
+    $placeholder = static fn (string $type, string $default): array => ['type' => $type, 'default' => $default, 'android' => ['manifestPlaceholder' => 'mapsLabel']];
+    $plist = static fn (string $default): array => ['type' => 'string', 'default' => $default, 'ios' => ['plistKey' => 'MapsLabel']];
+    $resource = static fn (string $default): array => ['type' => 'string', 'default' => $default, 'android' => ['resource' => 'maps_label']];
+    $braces = 'Default cannot contain "${": the Android manifest merger reads it as a placeholder of android.manifestPlaceholder; text like this needs a field with android.resource.';
+    $reference = 'Default cannot start with "@" or "?", spaces before them included: Android reads it as a resource reference in android.manifestPlaceholder; text like this needs a field with android.resource.';
+    $build = 'Default cannot contain "$(" or "${": Xcode expands them as build settings in ios.plistKey.';
+    foreach ([
+        [$placeholder('string', 'a ${x} b'), $braces],
+        [$placeholder('string', '@string/app_name'), $reference],
+        [$placeholder('string', "  ?attr/x"), $reference],
+        [$placeholder('string', "\u{000B}@string/app_name"), null], // a control character: the type error comes first
+        [$placeholder('url', 'https://e.com/${x}'), $braces],
+        [$plist('$(PRODUCT_NAME)'), $build],
+        [$plist('a ${x}'), $build],
+        // What the core accepts: the same text through a target that keeps it, or text no target reads.
+        [$resource('a ${x} @b $(c)'), false],
+        [$resource('@string/app_name'), false],
+        [$placeholder('string', 'a @b ?c $(d)'), false],
+        [$plist('@string/app_name ?x $x {y}'), false],
+        [['type' => 'string', 'required' => true, 'android' => ['manifestPlaceholder' => 'mapsLabel'], 'ios' => ['plistKey' => 'MapsLabel']], false],
+    ] as $index => [$field, $message]) {
+        $messages = $validate(['label' => $field]);
+        $got = $messages['$.options.fields.label.default'] ?? [];
+        if ($message === false) {
+            $expect($messages === [], "Case {$index} must pass: ".json_encode($messages));
+        } elseif ($message === null) {
+            $expect($got === ['Default must be a non-empty string of at most 4096 bytes without control characters.'], "Case {$index}: ".json_encode($messages));
+        } else {
+            $expect($got === [$message], "Case {$index} must report \"{$message}\": ".json_encode($messages));
+        }
+    }
+});
+
 $test('bundles the plugin schema of the latest core release',static function () use ($expect): void {
     $installed = CoreSchema::installed();
     $expect($installed !== null, 'pushinbr/pam-native must be installed (require-dev) for this comparison.');

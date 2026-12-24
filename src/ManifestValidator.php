@@ -16,6 +16,9 @@ final class ManifestValidator
 
     private const int MAX_SCHEMA_ERRORS = 100;
 
+    /** Bytes of a string or url option field value, as in the core. */
+    private const int FIELD_MAX_BYTES = 4096;
+
     /**
      * Code of the diagnostic for a README compatibility row that does not
      * match pamNative: `| PAM Native | X to < Y | From `pam-native.plugin.json` … |`.
@@ -202,7 +205,8 @@ final class ManifestValidator
             }
         }
 
-        // Option flags (PAM Native 1.57.0): rules the core enforces on top of its schema.
+        // Option flags (PAM Native 1.57.0; ios.entitlements from 1.60.0): rules
+        // the core enforces on top of its schema.
         $options = $manifest['options'] ?? null;
         $flags = is_array($options) ? ($options['flags'] ?? []) : [];
         foreach (is_array($flags) ? $flags : [] as $name => $flag) {
@@ -215,17 +219,77 @@ final class ManifestValidator
             if (is_string($description) && (strpbrk($description, "\n\r\0") !== false || strlen($description) > 512)) {
                 $diagnostics[] = $this->error($path.'.description', 'Option description must be one line of at most 512 bytes.');
             }
+            $ios = is_array($flag['ios'] ?? null) ? $flag['ios'] : [];
             $fragments = [
                 'android.manifest' => is_array($flag['android'] ?? null) ? ($flag['android']['manifest'] ?? null) : null,
-                'ios.infoPlist' => is_array($flag['ios'] ?? null) ? ($flag['ios']['infoPlist'] ?? null) : null,
+                'ios.infoPlist' => $ios['infoPlist'] ?? null,
+                'ios.entitlements' => $ios['entitlements'] ?? null,
             ];
-            if ($fragments['android.manifest'] === null && $fragments['ios.infoPlist'] === null) {
-                $diagnostics[] = $this->error($path, 'Option must declare android.manifest or ios.infoPlist.');
+            if (array_filter($fragments, static fn (mixed $fragment): bool => $fragment !== null) === []) {
+                $diagnostics[] = $this->error($path, 'Option must declare android.manifest, ios.infoPlist or ios.entitlements.');
             }
             foreach ($fragments as $key => $relative) {
                 if ($relative !== null) {
                     $this->packagePath($packageRoot, $relative, $path.'.'.$key, $diagnostics, true);
                 }
+            }
+        }
+
+        // Option fields (PAM Native 1.60.0): rules the core enforces on top of
+        // its schema, where the field's type decides what its default may be.
+        $fields = is_array($options) ? ($options['fields'] ?? []) : [];
+        $targets = [];
+        foreach (is_array($fields) ? $fields : [] as $name => $field) {
+            if (!is_array($field)) {
+                continue;
+            }
+            $path = '$.options.fields.'.$name;
+            if (is_array($flags) && array_key_exists($name, $flags)) {
+                $diagnostics[] = $this->error($path, 'Option field must not have the name of a flag.');
+            }
+            $description = $field['description'] ?? null;
+            if (is_string($description) && (strpbrk($description, "\n\r\0") !== false || strlen($description) > 512)) {
+                $diagnostics[] = $this->error($path.'.description', 'Option description must be one line of at most 512 bytes.');
+            }
+            $required = ($field['required'] ?? false) === true;
+            $hasDefault = array_key_exists('default', $field);
+            if ($required && $hasDefault) {
+                $diagnostics[] = $this->error($path.'.default', 'A required option field cannot have a default.');
+            }
+            $android = is_array($field['android'] ?? null) ? $field['android'] : [];
+            $ios = is_array($field['ios'] ?? null) ? $field['ios'] : [];
+            if (!$required && $hasDefault && is_string($field['type'] ?? null)) {
+                $error = self::fieldValueError(
+                    $field['type'],
+                    ($android['manifestPlaceholder'] ?? null) !== null,
+                    ($ios['plistKey'] ?? null) !== null,
+                    $field['default'],
+                );
+                if ($error !== null) {
+                    $diagnostics[] = $this->error($path.'.default', 'Default '.$error.'.');
+                }
+            }
+            $writes = [
+                'android.resource' => $android['resource'] ?? null,
+                'android.manifestPlaceholder' => $android['manifestPlaceholder'] ?? null,
+                'ios.plistKey' => $ios['plistKey'] ?? null,
+            ];
+            if (array_filter($writes, static fn (mixed $target): bool => $target !== null) === []) {
+                $diagnostics[] = $this->error($path, 'Option field must declare android.resource, android.manifestPlaceholder or ios.plistKey.');
+            }
+            // The plugin's Android code and manifest reference the resource or
+            // placeholder, so a build without a value would not compile.
+            if (!$required && !$hasDefault && ($writes['android.resource'] !== null || $writes['android.manifestPlaceholder'] !== null)) {
+                $diagnostics[] = $this->error($path, 'Option field that writes an Android resource or manifest placeholder must be required or have a default.');
+            }
+            foreach ($writes as $kind => $target) {
+                if (!is_string($target)) {
+                    continue;
+                }
+                if (isset($targets[$kind][$target])) {
+                    $diagnostics[] = $this->error($path.'.'.$kind, 'Option fields '.$targets[$kind][$target].' and '.$name.' both write '.$kind.' '.$target.'.');
+                }
+                $targets[$kind][$target] ??= (string) $name;
             }
         }
 
@@ -352,6 +416,46 @@ final class ManifestValidator
             }
         }
         return true;
+    }
+
+    /**
+     * Why `$value` is not a value of an option field of `$type`, worded as the
+     * core does; null when it is. Like the core, the field's targets matter
+     * too: aapt2 reads a manifest placeholder value starting with `@` or `?`,
+     * after any white space, as a resource reference, the manifest merger reads
+     * `${` as a placeholder, and Xcode expands `$(NAME)` and `${NAME}` in
+     * Info.plist strings.
+     */
+    private static function fieldValueError(string $type, bool $manifestPlaceholder, bool $plistKey, mixed $value): ?string
+    {
+        $text = is_string($value) && strlen($value) <= self::FIELD_MAX_BYTES && preg_match('/[\x00-\x1f\x7f]/', $value) !== 1
+            ? $value
+            : null;
+
+        $error = match ($type) {
+            'bool' => is_bool($value) ? null : 'must be true or false',
+            'int' => is_int($value) && $value >= -2147483648 && $value <= 2147483647 ? null : 'must be an integer from -2147483648 through 2147483647',
+            'string' => $text !== null && $text !== '' ? null : 'must be a non-empty string of at most '.self::FIELD_MAX_BYTES.' bytes without control characters',
+            'url' => $text !== null && preg_match('~^https://[^\s/?#@]+(?:[/?#][^\s]*)?$~D', $text) === 1 ? null : 'must be an https:// URL of at most '.self::FIELD_MAX_BYTES.' bytes',
+            default => null, // an unknown type is the schema's error
+        };
+        if ($error !== null || !is_string($value)) {
+            return $error;
+        }
+        if ($manifestPlaceholder) {
+            if (str_contains($value, '${')) {
+                return 'cannot contain "${": the Android manifest merger reads it as a placeholder of android.manifestPlaceholder; text like this needs a field with android.resource';
+            }
+            $start = ltrim($value, " \t\n\r\v\f");
+            if (str_starts_with($start, '@') || str_starts_with($start, '?')) {
+                return 'cannot start with "@" or "?", spaces before them included: Android reads it as a resource reference in android.manifestPlaceholder; text like this needs a field with android.resource';
+            }
+        }
+        if ($plistKey && (str_contains($value, '${') || str_contains($value, '$('))) {
+            return 'cannot contain "$(" or "${": Xcode expands them as build settings in ios.plistKey';
+        }
+
+        return null;
     }
 
     private function error(string $path, string $message): Diagnostic

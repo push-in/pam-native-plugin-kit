@@ -1,10 +1,22 @@
 # Changelog
 
-## Unreleased
+## 0.6.4 - 2026-12-25
 
-- The development requirement on `pushinbr/pam-native` is `^1.60`, the release whose plugin
-  schema the kit bundles, so the contracts pass with `--prefer-lowest` as pam's certification
-  runs them; CI now runs them with the lowest dependencies too.
+- The bundled plugin schema is the one of PAM Native 1.61.0, which adds `requires` (fields
+  an application must set when the flag is on) and `ios.extensions` (app extensions embedded
+  only when the flag is on) to option flags. The development requirement on
+  `pushinbr/pam-native` is `^1.61`.
+- `validate` applies the core's 1.61.0 rules the schema cannot express: every name in a
+  flag's `requires` is a field of the same options; a flag whose only fragment is
+  `ios.extensions` declares a fragment; every iOS extension of the plugin, its own and those
+  of all its option flags, has its own `name` and `bundleSuffix`, its `sourceDirs` and
+  `resourceDirs` are directories inside the package, and its `entitlements` and `infoPlist`
+  are files inside the package. `pam-native` 1.61.0 refuses such a plugin at build time.
+- The error for an option `url` default says it must not carry a user or password, as the
+  core's does.
+- CI also runs the contracts with `--prefer-lowest`, as pam's certification does; the
+  development requirement on `pushinbr/pam-native` names the release whose schema the kit
+  bundles, so they pass there too.
 
 ## 0.6.3 - 2026-12-23
 

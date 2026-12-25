@@ -205,10 +205,19 @@ final class ManifestValidator
             }
         }
 
-        // Option flags (PAM Native 1.57.0; ios.entitlements from 1.60.0): rules
+        // Option flags (PAM Native 1.57.0; ios.entitlements from 1.60.0,
+        // requires and ios.extensions from 1.61.0): rules
         // the core enforces on top of its schema.
         $options = $manifest['options'] ?? null;
         $flags = is_array($options) ? ($options['flags'] ?? []) : [];
+        $fields = is_array($options) ? ($options['fields'] ?? []) : [];
+        // iOS app extensions by JSON path: the plugin's own and, from PAM
+        // Native 1.61.0, those an option flag adds.
+        $extensions = [];
+        $ownExtensions = is_array($manifest['ios'] ?? null) ? ($manifest['ios']['extensions'] ?? []) : [];
+        foreach (is_array($ownExtensions) ? $ownExtensions : [] as $index => $extension) {
+            $extensions['$.ios.extensions['.$index.']'] = $extension;
+        }
         foreach (is_array($flags) ? $flags : [] as $name => $flag) {
             if (!is_array($flag)) {
                 continue;
@@ -225,8 +234,20 @@ final class ManifestValidator
                 'ios.infoPlist' => $ios['infoPlist'] ?? null,
                 'ios.entitlements' => $ios['entitlements'] ?? null,
             ];
-            if (array_filter($fragments, static fn (mixed $fragment): bool => $fragment !== null) === []) {
-                $diagnostics[] = $this->error($path, 'Option must declare android.manifest, ios.infoPlist or ios.entitlements.');
+            $flagExtensions = is_array($ios['extensions'] ?? null) ? $ios['extensions'] : [];
+            if (array_filter($fragments, static fn (mixed $fragment): bool => $fragment !== null) === [] && $flagExtensions === []) {
+                $diagnostics[] = $this->error($path, 'Option must declare android.manifest, ios.infoPlist, ios.entitlements or ios.extensions.');
+            }
+            foreach ($flagExtensions as $index => $extension) {
+                $extensions[$path.'.ios.extensions['.$index.']'] = $extension;
+            }
+            // `requires` (PAM Native 1.61.0): the schema checks the names'
+            // shape and uniqueness; the core also wants each one to be a field.
+            $requires = $flag['requires'] ?? [];
+            foreach (is_array($requires) ? $requires : [] as $index => $required) {
+                if (is_string($required) && !(is_array($fields) && array_key_exists($required, $fields))) {
+                    $diagnostics[] = $this->error($path.'.requires['.$index.']', 'Option requires must name fields of the same options.');
+                }
             }
             foreach ($fragments as $key => $relative) {
                 if ($relative !== null) {
@@ -237,7 +258,6 @@ final class ManifestValidator
 
         // Option fields (PAM Native 1.60.0): rules the core enforces on top of
         // its schema, where the field's type decides what its default may be.
-        $fields = is_array($options) ? ($options['fields'] ?? []) : [];
         $targets = [];
         foreach (is_array($fields) ? $fields : [] as $name => $field) {
             if (!is_array($field)) {
@@ -306,10 +326,39 @@ final class ManifestValidator
             $urls[$url] = true;
         }
 
-        $extensions = is_array($manifest['ios'] ?? null) ? ($manifest['ios']['extensions'] ?? []) : [];
-        foreach (is_array($extensions) ? $extensions : [] as $index => $extension) {
-            if (is_array($extension) && ($extension['sourceDirs'] ?? []) === []) {
-                $diagnostics[] = $this->error('$.ios.extensions['.$index.'].sourceDirs', 'Extension requires source directories.');
+        // The core gives every extension of the plugin (its own and those of
+        // all its option flags) its own target name and bundle suffix, and
+        // copies their directories and files from the package.
+        $extensionNames = [];
+        $extensionSuffixes = [];
+        foreach ($extensions as $path => $extension) {
+            if (!is_array($extension)) {
+                continue;
+            }
+            if (($extension['sourceDirs'] ?? []) === []) {
+                $diagnostics[] = $this->error($path.'.sourceDirs', 'Extension requires source directories.');
+            }
+            foreach (['name' => &$extensionNames, 'bundleSuffix' => &$extensionSuffixes] as $key => &$seen) {
+                $value = $extension[$key] ?? null;
+                if (!is_string($value)) {
+                    continue;
+                }
+                if (isset($seen[$value])) {
+                    $diagnostics[] = $this->error($path.'.'.$key, 'Extension '.$key.' '.$value.' is also used by '.$seen[$value].'.');
+                }
+                $seen[$value] ??= $path;
+            }
+            unset($seen);
+            foreach (['sourceDirs', 'resourceDirs'] as $key) {
+                $directories = $extension[$key] ?? [];
+                foreach (is_array($directories) ? $directories : [] as $index => $relative) {
+                    $this->packagePath($packageRoot, $relative, $path.'.'.$key.'['.$index.']', $diagnostics, directory: true);
+                }
+            }
+            foreach (['entitlements', 'infoPlist'] as $key) {
+                if (($extension[$key] ?? null) !== null) {
+                    $this->packagePath($packageRoot, $extension[$key], $path.'.'.$key, $diagnostics, true);
+                }
             }
         }
 
@@ -385,7 +434,7 @@ final class ManifestValidator
     }
 
     /** @param list<Diagnostic> $diagnostics */
-    private function packagePath(string $packageRoot, mixed $relative, string $path, array &$diagnostics, bool $file = false): void
+    private function packagePath(string $packageRoot, mixed $relative, string $path, array &$diagnostics, bool $file = false, bool $directory = false): void
     {
         // Type and shape errors already come from the schema.
         if (!is_string($relative) || !$this->safeRelativePath($relative)) {
@@ -397,6 +446,8 @@ final class ManifestValidator
             $diagnostics[] = $this->error($path, 'Path does not exist inside the package.');
         } elseif ($file && !is_file($candidate)) {
             $diagnostics[] = $this->error($path, 'Path must be a file.');
+        } elseif ($directory && !is_dir($candidate)) {
+            $diagnostics[] = $this->error($path, 'Path must be a directory.');
         }
     }
 
@@ -436,7 +487,7 @@ final class ManifestValidator
             'bool' => is_bool($value) ? null : 'must be true or false',
             'int' => is_int($value) && $value >= -2147483648 && $value <= 2147483647 ? null : 'must be an integer from -2147483648 through 2147483647',
             'string' => $text !== null && $text !== '' ? null : 'must be a non-empty string of at most '.self::FIELD_MAX_BYTES.' bytes without control characters',
-            'url' => $text !== null && preg_match('~^https://[^\s/?#@]+(?:[/?#][^\s]*)?$~D', $text) === 1 ? null : 'must be an https:// URL of at most '.self::FIELD_MAX_BYTES.' bytes',
+            'url' => $text !== null && preg_match('~^https://[^\s/?#@]+(?:[/?#][^\s]*)?$~D', $text) === 1 ? null : 'must be an https:// URL without user or password, of at most '.self::FIELD_MAX_BYTES.' bytes',
             default => null, // an unknown type is the schema's error
         };
         if ($error !== null || !is_string($value)) {

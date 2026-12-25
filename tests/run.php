@@ -244,6 +244,10 @@ $test('validates against the installed core schema, the official share-extension
     copy(__DIR__.'/fixtures/share-extension/pam-native.plugin.json', $root.'/pam-native.plugin.json');
     mkdir($root.'/android/src/main/kotlin', 0777, true);
     mkdir($root.'/ios/Sources', 0777, true);
+    // The extension's directory and files ship in the package; the core and the kit resolve them.
+    mkdir($root.'/ios/ShareExtension', 0777, true);
+    file_put_contents($root.'/ios/ShareExtension/PamShareExtension.entitlements', '<plist/>');
+    file_put_contents($root.'/ios/ShareExtension/Info.plist', '<plist/>');
     $validator = new ManifestValidator();
     $expect($validator->schema()->installed, 'The installed pushinbr/pam-native schema must be preferred.');
     $result = $validator->validateFile($root.'/pam-native.plugin.json');
@@ -431,7 +435,7 @@ $test('option fields follow the core rules the schema cannot express (PAM Native
         '$.options.fields.traffic' => 'Option field must not have the name of a flag.',
         '$.options.fields.apiKey.default' => 'A required option field cannot have a default.',
         '$.options.fields.apiKey.description' => 'Option description must be one line of at most 512 bytes.',
-        '$.options.fields.endpoint.default' => 'Default must be an https:// URL of at most 4096 bytes.',
+        '$.options.fields.endpoint.default' => 'Default must be an https:// URL without user or password, of at most 4096 bytes.',
         '$.options.fields.zoom.default' => 'Default must be an integer from -2147483648 through 2147483647.',
         '$.options.fields.label.default' => 'Default must be a non-empty string of at most 4096 bytes without control characters.',
         '$.options.fields.label.android.resource' => 'Option fields zoom and label both write android.resource maps_zoom.',
@@ -441,6 +445,62 @@ $test('option fields follow the core rules the schema cannot express (PAM Native
         $expect(in_array($message, $messages[$path] ?? [], true), "Missing \"{$message}\" at {$path}: ".json_encode($messages));
     }
     $expect(!isset($messages['$.options.fields.traffic.default']) && !isset($messages['$.options.fields.apiKey']), 'Only the broken rules are reported: '.json_encode($messages));
+});
+
+$test('option flags may require fields and add iOS extensions (PAM Native 1.61.0)', static function () use ($expect, $temporary, $remove, $paths): void {
+    $root = $temporary('pam-plugin-option-extensions');
+    mkdir($root.'/ios/Widget', 0777, true);
+    mkdir($root.'/ios/Share', 0777, true);
+    file_put_contents($root.'/ios/Widget/Widget.entitlements', '<plist/>');
+    $manifest = [
+        'version' => 1,
+        'protocol' => 1,
+        'pamNative' => ['minimum' => '1.61.0', 'maximumExclusive' => '2.0.0'],
+        'ios' => ['extensions' => [['kind' => 2, 'name' => 'ShareExtension', 'bundleSuffix' => 'share', 'sourceDirs' => ['ios/Share']]]],
+        'options' => [
+            'configKey' => 'audio',
+            'flags' => [
+                'receipts' => ['requires' => ['receiptUrl'], 'android' => ['manifest' => 'android/receipts.xml']],
+                'widget' => ['ios' => ['extensions' => [[
+                    'kind' => 1,
+                    'name' => 'AudioWidget',
+                    'bundleSuffix' => 'widget',
+                    'sourceDirs' => ['ios/Widget'],
+                    'entitlements' => 'ios/Widget/Widget.entitlements',
+                ]]]],
+            ],
+            'fields' => [
+                'receiptUrl' => ['type' => 'url', 'ios' => ['plistKey' => 'AudioReceiptUrl']],
+            ],
+        ],
+    ];
+    mkdir($root.'/android', 0777, true);
+    file_put_contents($root.'/android/receipts.xml', '<manifest/>');
+    // An extensions-only flag declares a fragment, and requires names a field.
+    $result = (new ManifestValidator(CoreSchema::bundled()))->validate($manifest, $root);
+    $expect($result->passed(), 'Valid requires and extensions must pass: '.implode(', ', $paths($result)));
+
+    $broken = $manifest;
+    $broken['options']['flags']['receipts']['requires'] = ['receiptUrl', 'missingField'];
+    $broken['options']['flags']['widget']['ios']['extensions'][0]['name'] = 'ShareExtension';
+    $broken['options']['flags']['widget']['ios']['extensions'][0]['sourceDirs'] = ['ios/Widget/Widget.entitlements'];
+    $broken['options']['flags']['widget']['ios']['extensions'][0]['infoPlist'] = 'ios/Widget/Missing.plist';
+    $broken['options']['flags']['other'] = ['ios' => ['extensions' => [['kind' => 1, 'name' => 'OtherWidget', 'bundleSuffix' => 'widget', 'sourceDirs' => ['ios/Share'], 'resourceDirs' => ['../outside']]]]];
+    $messages = [];
+    foreach ((new ManifestValidator(CoreSchema::bundled()))->validate($broken, $root)->diagnostics as $diagnostic) {
+        $messages[$diagnostic->path][] = $diagnostic->message;
+    }
+    foreach ([
+        '$.options.flags.receipts.requires[1]' => 'Option requires must name fields of the same options.',
+        '$.options.flags.widget.ios.extensions[0].name' => 'Extension name ShareExtension is also used by $.ios.extensions[0].',
+        '$.options.flags.widget.ios.extensions[0].sourceDirs[0]' => 'Path must be a directory.',
+        '$.options.flags.widget.ios.extensions[0].infoPlist' => 'Path does not exist inside the package.',
+        '$.options.flags.other.ios.extensions[0].bundleSuffix' => 'Extension bundleSuffix widget is also used by $.options.flags.widget.ios.extensions[0].',
+    ] as $path => $message) {
+        $expect(in_array($message, $messages[$path] ?? [], true), "Missing \"{$message}\" at {$path}: ".json_encode($messages));
+    }
+    $expect(!isset($messages['$.options.flags.receipts.requires[0]']) && !isset($messages['$.options.flags.widget']), 'Only the broken rules are reported: '.json_encode($messages));
+    $remove($root);
 });
 
 $test('option field defaults follow the rules of the targets they write (PAM Native 1.60.0)', static function () use ($expect): void {

@@ -629,7 +629,7 @@ PHP);
 });
 
 // A README row that says it comes from the manifest must show the manifest's range:
-// 14 plugin READMEs promised older cores than their manifests accept (push-in/pam-team#147).
+// 14 plugin READMEs promised older cores than their manifests accept.
 $test('checks the README compatibility row against pamNative', static function () use ($expect, $temporary, $remove): void {
     $root = $temporary('pam-plugin-readme');
     file_put_contents($root.'/pam-native.plugin.json', json_encode([
@@ -698,7 +698,7 @@ $test('checks the README compatibility row against pamNative', static function (
 });
 
 // No tracked file outside the changelogs names a domain the project does not own: whoever
-// registers it would serve the schemas editors fetch through $id (push-in/pam-team#396).
+// registers it would serve the schemas editors fetch through $id.
 $test('names no domain the project does not own', static function () use ($expect): void {
     $grep = proc_open(
         ['git', '-C', dirname(__DIR__), 'grep', '-n', '-i', '-I', '-E', '(^|[^a-z0-9-])pam\\.dev($|[^a-z0-9-])', '--', '.', ':!CHANGELOG.md', ':!**/CHANGELOG.md'],
